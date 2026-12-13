@@ -818,8 +818,12 @@ func get_ground_nav_heading(target_pos: Vector3, delta: float, preferred_dist: f
 		nav_path = UrbanPathfinderClass.find_street_path(global_position, tactical_target)
 		nav_path_index = 0
 		if nav_path.size() > 1:
-			var d0 = Vector2(nav_path[0].x - global_position.x, nav_path[0].z - global_position.z).length()
-			if d0 < 4.5:
+			var from_start := Vector2(global_position.x - nav_path[0].x, global_position.z - nav_path[0].z)
+			var first_segment := Vector2(nav_path[1].x - nav_path[0].x, nav_path[1].z - nav_path[0].z).normalized()
+			var along := from_start.dot(first_segment)
+			var lateral := (from_start - first_segment * along).length()
+			# Replanning must not send a vehicle back to an already passed node.
+			if from_start.length() < 4.5 or (along > 0.0 and lateral <= 2.8):
 				nav_path_index = 1
 
 	if nav_path.is_empty():
@@ -900,7 +904,8 @@ func steer_ground_unit(desired_direction: Vector3, target_speed: float, delta: f
 		stuck_reverse_timer += delta
 
 		if stuck_recovery_phase == 1:
-			var rev_dir = -transform.basis.z
+			# Forward driving uses -Z; backing out must use the chassis rear (+Z).
+			var rev_dir = transform.basis.z
 			rev_dir.y = 0.0
 			if rev_dir.length_squared() < 0.01:
 				rev_dir = -stuck_recovery_dir
@@ -952,7 +957,8 @@ func steer_ground_unit(desired_direction: Vector3, target_speed: float, delta: f
 
 	var horiz_des = Vector3(desired_direction.x, 0.0, desired_direction.z)
 	var move_dir = Vector3.ZERO
-	var active_speed = target_speed
+	# Navigation encodes creep/retreat speed in the heading magnitude.
+	var active_speed = target_speed * minf(horiz_des.length(), 1.0)
 
 	if horiz_des.length_squared() > 0.01:
 		horiz_des = horiz_des.normalized()
@@ -969,10 +975,8 @@ func steer_ground_unit(desired_direction: Vector3, target_speed: float, delta: f
 			move_dir = (horiz_des * 0.25 + wall_slide_dir * 0.75).normalized()
 		else:
 			move_dir = horiz_des
-	else:
-		if velocity.length_squared() > 0.5:
-			move_dir = Vector3(velocity.x, 0.0, velocity.z).normalized()
-			active_speed = maxf(target_speed, move_speed * 0.4)
+	# A zero heading requests a stop, including protected entry at engagement range.
+	# Leave move_dir zero so the braking branch below can arrest current motion.
 
 	# --- REALISTIC VEHICLE DRIVING PHYSICS (No crab-walking sideways) ---
 	var fwd = -transform.basis.z
@@ -1008,7 +1012,13 @@ func steer_ground_unit(desired_direction: Vector3, target_speed: float, delta: f
 		velocity.z = move_toward(velocity.z, 0.0, 22.0 * delta)
 
 	velocity.y = -15.0 # Keep on ground
+	var requested_horizontal := Vector3(velocity.x, 0.0, velocity.z)
 	move_and_slide()
+	if is_on_wall() and is_on_floor() and _try_ground_step(requested_horizontal * delta):
+		# Retry the drive at the supported step height; never bypass tall walls.
+		velocity = requested_horizontal
+		move_and_slide()
+		apply_floor_snap()
 
 	# Spatial progress watchdog: detects wedging, incline stalls
 	pos_check_timer -= delta
@@ -1049,6 +1059,30 @@ func steer_ground_unit(desired_direction: Vector3, target_speed: float, delta: f
 	else:
 		wall_slide_dir = Vector3.ZERO
 		stuck_timer = maxf(0.0, stuck_timer - delta * 2.0)
+
+## Traverse low curbs and the 40cm launch pad that crosses the central streets.
+## Check lift, forward hull clearance, and a flat supporting surface before moving.
+func _try_ground_step(motion: Vector3) -> bool:
+	if motion.length_squared() < 0.000001:
+		return false
+	const STEP_HEIGHT := 0.55
+	var raised := global_transform
+	if test_move(raised, Vector3.UP * STEP_HEIGHT):
+		return false
+	raised.origin.y += STEP_HEIGHT
+	if test_move(raised, motion):
+		return false
+	raised.origin += motion
+	var landing := KinematicCollision3D.new()
+	if not test_move(raised, Vector3.DOWN * (STEP_HEIGHT + 0.15), landing):
+		return false
+	if landing.get_normal().y < 0.85:
+		return false
+	var rise := STEP_HEIGHT - landing.get_travel().length()
+	if rise < 0.05 or rise > STEP_HEIGHT:
+		return false
+	global_position.y += rise + 0.01
+	return true
 
 ## Aerial craft steering with altitude safety floor, true roof clearance, and building avoidance
 func steer_air_unit(desired_vel: Vector3, min_alt: float, max_alt: float, delta: float, facing_target: Vector3 = Vector3.INF) -> void:

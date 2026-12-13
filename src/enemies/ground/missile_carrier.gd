@@ -122,7 +122,7 @@ func _launch_homing_sam(aim_point: Vector3) -> void:
 	if not is_inside_tree() or not target_player:
 		return
 
-	var p = ProjectileScene.instantiate()
+	var p = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 	var p_data = DamageDataClass.new(32.0, GameConstants.WeaponType.MISSILE, self, false, 8.0)
 	var spawn_pos: Vector3 = (turret_node.global_position if turret_node else global_position) + Vector3.UP * 1.8
 	p.position = spawn_pos

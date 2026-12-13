@@ -44,6 +44,8 @@ func _ready() -> void:
 	panel.add_child(content_label)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not (OS.has_feature("editor") or OS.is_debug_build()):
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F3:
 			toggle_overlay()

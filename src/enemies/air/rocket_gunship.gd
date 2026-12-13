@@ -148,7 +148,7 @@ func _fire_rocket(shot_idx: int) -> bool:
 	var target_spot = fire_lead + bracket_offset
 	if not air_weapon_can_fire(target_spot, true): return false
 	var muzzle_socket := get_air_weapon_socket()
-	var p = ProjectileScene.instantiate()
+	var p = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 	var p_data = DamageDataClass.new(24.0, GameConstants.WeaponType.ROCKET, self, false, 14.0)
 	var parent_node: Node = get_tree().current_scene if get_tree().current_scene else get_parent()
 	if not parent_node: parent_node = get_tree().root

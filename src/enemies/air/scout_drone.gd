@@ -114,7 +114,7 @@ func _custom_process(delta: float) -> void:
 func _fire_scout_pulse() -> void:
 	if not is_inside_tree() or not target_player:
 		return
-	var p = ProjectileScene.instantiate()
+	var p = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 	var p_data = DamageDataClass.new(6.0, GameConstants.WeaponType.MACHINE_GUN, self)
 	p.position = global_position
 	var parent_node: Node = get_tree().current_scene if get_tree().current_scene else get_parent()

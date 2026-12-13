@@ -4,7 +4,8 @@ var busy: bool = false
 var input_armed: bool = true
 var last_loading_metrics: Dictionary = {}
 var loader: CanvasLayer
-var confirmation: ConfirmationDialog
+const TacticalModal = preload("res://src/ui/menus/tactical_modal.gd")
+var confirmation: TacticalModal
 var hangar_origin: String = "main_menu"
 var _release_frames: int = 0
 var _quit_requested: bool = false
@@ -19,13 +20,16 @@ func _notification(what: int) -> void:
 		confirm_action("Quit game?", "Your current run will end. Completed run rewards and purchases stay saved.", quit_game)
 
 func quit_game() -> void:
-	if _quit_requested:
+	if OS.has_feature("web") or _quit_requested:
 		return
 	_quit_requested = true
 	busy = true
 	_clear_transients()
 	if is_instance_valid(get_tree().current_scene):
 		get_tree().current_scene.queue_free()
+	preload("res://src/enemies/raider_visuals.gd").clear_cache()
+	Projectile.clear_static_caches()
+	XpDrop._shared_gem_material = null
 	await get_node("/root/AudioManager").prepare_shutdown()
 	get_tree().quit()
 
@@ -134,6 +138,8 @@ func menu_ready() -> void:
 	input_armed = true
 
 func _clear_transients() -> void:
+	if is_instance_valid(confirmation):
+		confirmation.hide()
 	var scene = get_tree().current_scene
 	if is_instance_valid(scene) and scene.has_method("cancel_preparation"):
 		scene.cancel_preparation()
@@ -145,24 +151,27 @@ func _clear_transients() -> void:
 			if is_instance_valid(node):
 				node.queue_free()
 
-func confirm_action(title: String, message: String, action: Callable, focus: Control = null) -> void:
+func confirm_action(title: String, message: String, action: Callable, focus: Control = null, secondary_text := "") -> TacticalModal:
 	if busy or is_instance_valid(confirmation):
-		return
-	confirmation = ConfirmationDialog.new()
-	var dialog := confirmation
-	dialog.process_mode = Node.PROCESS_MODE_ALWAYS
-	dialog.title = title
-	dialog.dialog_text = message
-	dialog.ok_button_text = "Confirm"
-	dialog.cancel_button_text = "Cancel"
-	get_tree().root.add_child(dialog)
-	dialog.confirmed.connect(action, CONNECT_ONE_SHOT)
+		return null
+	var layer := CanvasLayer.new()
+	layer.layer = 120
+	get_tree().root.add_child(layer)
+	var dialog := TacticalModal.new()
+	layer.add_child(dialog)
+	confirmation = dialog
+	dialog.build(title, message, "Confirm", "Cancel", secondary_text)
+	dialog.confirmed.connect(func():
+		dialog.hide()
+		action.call()
+	, CONNECT_ONE_SHOT)
+	dialog.canceled.connect(dialog.hide)
 	dialog.visibility_changed.connect(func():
 		if not dialog.visible:
 			confirmation = null
 			if is_instance_valid(focus) and focus.is_visible_in_tree():
 				focus.grab_focus()
-			dialog.queue_free()
+			layer.queue_free()
 	)
-	dialog.popup_centered(Vector2i(520, 160))
-	dialog.get_cancel_button().grab_focus()
+	dialog.open()
+	return dialog

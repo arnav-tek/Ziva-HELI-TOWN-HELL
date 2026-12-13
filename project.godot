@@ -10,9 +10,11 @@ config_version=5
 
 [application]
 
-config/name="ZIVA HELI TOWN HELLL"
+config/name="HELI-TOWN HELL"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="HeliTownHell"
 run/main_scene="res://scenes/ui/main_menu.tscn"
-config/features=PackedStringArray("4.7", "GL Compatibility")
+config/features=PackedStringArray("4.8", "GL Compatibility")
 run/max_fps=60
 config/icon="res://icon.svg"
 
@@ -36,11 +38,19 @@ gdscript/warnings/unused_signal=0
 
 [display]
 
-window/size/viewport_width=1280.0
-window/size/viewport_height=720.0
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/size/window_width_override=1280
+window/size/window_height_override=720
 window/stretch/mode="canvas_items"
-window/stretch/aspect="expand"
-window/vsync/vsync_mode=0
+window/stretch/aspect="keep"
+window/stretch/scale=1.5
+window/dpi/allow_hidpi=true
+window/vsync/vsync_mode=1
+
+[gui]
+
+subwindows/embed_subwindows=true
 
 [filesystem]
 
@@ -52,6 +62,7 @@ import/fbx/enabled=false
 common/max_physics_steps_per_frame=2
 3d/physics_engine="Jolt Physics"
 common/physics_interpolation=true
+3d/physics_engine.web="GodotPhysics3D"
 
 [rendering]
 
@@ -61,3 +72,4 @@ renderer/rendering_method.mobile="gl_compatibility"
 lights_and_shadows/directional_shadow/size=1024.0
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=0
 textures/default_filters/texture_filter_3d=1
+textures/vram_compression/import_etc2_astc=true

@@ -1,22 +1,25 @@
 class_name DebriefScreen
 extends Control
 ## Minimal end-of-run overlay. The paused battlefield remains visible underneath.
-const LOGICAL_SIZE := Vector2(1280, 720)
 const GOLD := Color("ffd275")
 
 @onready var outcome_label: Label = get_node_or_null("VBox/OutcomeLabel")
 @onready var breakdown_label: Label = get_node_or_null("VBox/BreakdownLabel")
 @onready var retry_button: Button = get_node_or_null("VBox/HBox/RetryButton")
 var quit_button: Button
+var hangar_button: Button
+var payout_details: Label
 var backdrop: ColorRect
 var result_layout: Control
 var save_status_label: Label
 var run_score_label: Label
 var high_score_label: Label
 var run_stats_label: Label
+var cause_payout_label: Label
 var record_badge_label: Label
 var last_summary: Dictionary = {}
 var reveal_tween: Tween
+var payout_tween: Tween
 var _leaving: bool = false
 
 func _ready() -> void:
@@ -64,13 +67,14 @@ func _build_ui() -> void:
 	result_layout.name = "GameOverLayout"
 	result_layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(result_layout)
+	result_layout.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	if not outcome_label:
 		outcome_label = Label.new()
 		result_layout.add_child(outcome_label)
 	else:
 		outcome_label.reparent(result_layout)
 	outcome_label.name = "GameOverTitle"
-	outcome_label.position = Vector2(90, 180)
+	outcome_label.position = Vector2(90, 132)
 	outcome_label.size = Vector2(1100, 108)
 	outcome_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	outcome_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -86,35 +90,62 @@ func _build_ui() -> void:
 	_result_label("HighScoreCaption", "HIGH SCORE", Vector2(660, 306), Vector2(440, 24), 14, Color("b4c7ce"))
 	run_score_label = _result_label("RunScore", "0", Vector2(180, 342), Vector2(440, 54), 40, Color("fff0d0"))
 	high_score_label = _result_label("HighScore", "0", Vector2(660, 342), Vector2(440, 54), 40, GOLD)
-	record_badge_label = _result_label("NewHighScore", "", Vector2(190, 411), Vector2(900, 24), 14, GOLD)
-	run_stats_label = _result_label("RunStats", "", Vector2(90, 445), Vector2(1100, 24), 12, Color("bdcbd0"))
+	record_badge_label = _result_label("NewHighScore", "", Vector2(190, 405), Vector2(900, 22), 14, GOLD)
+	run_stats_label = _result_label("RunStats", "", Vector2(90, 434), Vector2(1100, 22), 12, Color("bdcbd0"))
+	cause_payout_label = _result_label("CausePayout", "", Vector2(90, 462), Vector2(1100, 22), 11, Color("38e2d4"))
 
 	var actions := HBoxContainer.new()
 	actions.name = "Actions"
-	actions.position = Vector2(362, 490)
-	actions.add_theme_constant_override("separation", 28)
+	actions.add_theme_constant_override("separation", 24)
 	result_layout.add_child(actions)
+	actions.set_anchors_and_offsets_preset(PRESET_CENTER_BOTTOM)
+	actions.offset_top = -166
+	actions.offset_bottom = -102
+	actions.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	actions.grow_vertical = Control.GROW_DIRECTION_END
 	if not retry_button:
 		retry_button = Button.new()
 		actions.add_child(retry_button)
 	else:
 		retry_button.reparent(actions)
 	retry_button.name = "PlayAgainButton"
-	retry_button.text = "PLAY AGAIN"
+	retry_button.text = "DEPLOY AGAIN"
 	retry_button.custom_minimum_size = Vector2(264, 64)
 	retry_button.pressed.connect(_on_retry_pressed)
+	hangar_button = Button.new()
+	hangar_button.name = "HangarButton"
+	hangar_button.text = "HANGAR"
+	hangar_button.custom_minimum_size = retry_button.custom_minimum_size
+	hangar_button.pressed.connect(_leave_results.bind("hangar"))
+	actions.add_child(hangar_button)
 	quit_button = Button.new()
 	quit_button.name = "QuitButton"
-	quit_button.text = "QUIT"
+	quit_button.text = "MAIN MENU"
+	quit_button.custom_minimum_size = retry_button.custom_minimum_size
 	quit_button.custom_minimum_size = Vector2(264, 64)
-	quit_button.add_theme_stylebox_override("normal", _button_style(Color("2e242b"), Color("9e805d")))
+	quit_button.add_theme_stylebox_override("normal", _button_style(Color("22303a"), Color("6d919e")))
+	quit_button.add_theme_stylebox_override("hover", _button_style(Color("2e4452"), Color("9bd0de")))
+	quit_button.add_theme_stylebox_override("pressed", _button_style(Color("172229"), GOLD))
+	quit_button.add_theme_stylebox_override("disabled", _button_style(Color("1c2328"), Color("3c4a52")))
 	quit_button.pressed.connect(_on_quit_pressed)
 	actions.add_child(quit_button)
-	for pair in [[retry_button, quit_button], [quit_button, retry_button]]:
-		for direction in ["focus_neighbor_left", "focus_neighbor_right", "focus_neighbor_top", "focus_neighbor_bottom", "focus_next", "focus_previous"]:
-			pair[0].set(direction, pair[0].get_path_to(pair[1]))
+	var buttons := [retry_button, hangar_button, quit_button]
+	for index in buttons.size():
+		var b: Button = buttons[index]
+		b.add_theme_font_size_override("font_size", 16)
+		b.focus_neighbor_left = b.get_path_to(buttons[posmod(index - 1, buttons.size())])
+		b.focus_neighbor_right = b.get_path_to(buttons[(index + 1) % buttons.size()])
+		b.mouse_entered.connect(func():
+			if not b.disabled and has_node("/root/AudioManager"):
+				get_node("/root/AudioManager").play_sfx("ui_hover")
+		)
+		b.focus_entered.connect(func():
+			if not b.disabled and has_node("/root/AudioManager"):
+				get_node("/root/AudioManager").play_sfx("ui_hover")
+		)
+	payout_details = _result_label("PayoutDetails", "", Vector2(90, 490), Vector2(1100, 44), 10, Color("bdcbd0"))
 	save_status_label = Label.new()
-	save_status_label.position = Vector2(190, 580)
+	save_status_label.position = Vector2(190, 630)
 	save_status_label.size = Vector2(900, 40)
 	save_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	save_status_label.add_theme_font_size_override("font_size", 11)
@@ -132,8 +163,6 @@ func _build_ui() -> void:
 	if legacy:
 		legacy.hide()
 		legacy.queue_free()
-	resized.connect(_fit_layout)
-	_fit_layout()
 
 func _result_label(node_name: String, text_value: String, at: Vector2, dimensions: Vector2, font_size: int, ink: Color) -> Label:
 	var label := Label.new()
@@ -166,24 +195,20 @@ func _button_style(fill: Color, edge: Color) -> StyleBoxFlat:
 	style.content_margin_bottom = 12
 	return style
 
-func _fit_layout() -> void:
-	if not is_instance_valid(result_layout):
-		return
-	var fit := minf(size.x / LOGICAL_SIZE.x, size.y / LOGICAL_SIZE.y)
-	result_layout.size = LOGICAL_SIZE
-	result_layout.scale = Vector2.ONE * fit
-	result_layout.position = (size - LOGICAL_SIZE * fit) * 0.5
-
 func show_debrief(summary: Dictionary) -> void:
 	_build_ui()
 	last_summary = summary.duplicate(true)
 	_leaving = false
 	retry_button.disabled = false
+	hangar_button.disabled = false
 	quit_button.disabled = false
 	visible = true
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var is_success: bool = summary.get("successful", false)
+	var risk_line := "RISK RECOVERED +%d CR" % int(summary.get("at_risk_recovered", 0)) if is_success else "RISK LOST %d CR" % int(summary.get("at_risk_lost", 0))
+	var salvage_line := "SALVAGE CONVERTED +%d CR" % int(summary.get("salvage_credits", 0)) if is_success else "SALVAGE LOST %d" % int(summary.get("salvage_lost", 0))
+	payout_details.text = "BANKED +%d CR    COMBAT +%d CR\n%s    %s" % [int(summary.get("banked_credits", 0)), int(summary.get("combat_pay", 0)), risk_line, salvage_line]
 	outcome_label.text = "VICTORY" if is_success else "GAME OVER"
 	if has_node("/root/AudioManager"):
 		get_node("/root/AudioManager").play_sfx("victory_fanfare" if is_success else "defeat_sound")
@@ -205,6 +230,26 @@ func show_debrief(summary: Dictionary) -> void:
 	record_badge_label.text = "NEW HIGH SCORE" if is_new_high and run_score > 0 else ""
 	record_badge_label.visible = not record_badge_label.text.is_empty()
 	run_stats_label.text = "TIME %02d:%02d    KILLS %d    COINS %d    WAVE %d" % [minutes, seconds, summary.get("kills", 0), summary.get("coins_collected", 0), summary.get("wave_reached", 1)]
+	if cause_payout_label:
+		var raw_cause := str(summary.get("cause_of_death", "EXTRACTED SAFELY" if is_success else "KIA"))
+		if raw_cause.begins_with("@") or raw_cause.is_empty():
+			raw_cause = "HOSTILE FIRE"
+		var status_prefix := ("STATUS: " + raw_cause.to_upper()) if is_success else ("DOWNED BY: " + raw_cause.to_upper())
+		var net_cr := maxi(0, int(summary.get("total_payout", 0)))
+		var salv_kept := maxi(0, int(summary.get("salvage", 0)))
+		var salv_tag := ("  (+%d SALVAGE)" % salv_kept) if (is_success and salv_kept > 0) else ""
+		cause_payout_label.add_theme_color_override("font_color", Color("5ce6c6") if is_success else Color("ffb4a2"))
+		if payout_tween and payout_tween.is_valid():
+			payout_tween.kill()
+		if DisplayServer.get_name() == "headless" or net_cr <= 0:
+			cause_payout_label.text = "%s    |    WALLET PAYOUT +%d CR%s" % [status_prefix, net_cr, salv_tag]
+		else:
+			cause_payout_label.text = "%s    |    WALLET PAYOUT +0 CR%s" % [status_prefix, salv_tag]
+			payout_tween = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+			payout_tween.tween_method(func(val: int):
+				if is_instance_valid(cause_payout_label):
+					cause_payout_label.text = "%s    |    WALLET PAYOUT +%d CR%s" % [status_prefix, val, salv_tag]
+			, 0, net_cr, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 	# Keep the settled run report available for export without showing a results panel.
 	var text = "========================================================\n"
@@ -271,13 +316,20 @@ func show_debrief(summary: Dictionary) -> void:
 func _leave_results(destination: String) -> void:
 	if _leaving or get_node("/root/UIFlow").busy:
 		return
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").play_sfx("ui_click")
 	_leaving = true
 	retry_button.disabled = true
+	hangar_button.disabled = true
 	quit_button.disabled = true
-	get_node("/root/UIFlow").return_to_menu(destination)
+	var flow = get_node("/root/UIFlow")
+	if destination == "deploy":
+		flow.begin_run()
+	else:
+		flow.return_to_menu(destination)
 
 func _on_retry_pressed() -> void:
-	_leave_results("aircraft")
+	_leave_results("deploy")
 
 func _on_quit_pressed() -> void:
 	_leave_results("")

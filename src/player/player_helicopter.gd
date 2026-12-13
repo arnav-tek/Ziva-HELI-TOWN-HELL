@@ -1360,21 +1360,23 @@ func activate_shield(duration: float = 8.0) -> void:
 	shield_capacity = shield_capacity_bonus
 	update_invulnerability_state()
 	if has_node("/root/AudioManager"):
-		get_node("/root/AudioManager").play_sfx("super_activate")
+		get_node("/root/AudioManager").play_sfx("super", 1.18, 0.0)
 
 func activate_speed_boost(duration: float = 6.0, multiplier: float = 1.45) -> void:
 	speed_boost_timer = maxf(speed_boost_timer, duration)
 	speed_boost_multiplier = multiplier
 	if has_node("/root/AudioManager"):
-		get_node("/root/AudioManager").play_sfx("ui_click")
+		get_node("/root/AudioManager").play_sfx("pickup", 1.25, 1.0)
 
 func activate_overdrive(duration: float = 8.0) -> void:
 	if has_node("Weapons"):
 		get_node("Weapons").activate_overdrive(duration)
-	if has_node("Super"):
+	if has_node("DevastationSuper"):
+		get_node("DevastationSuper").add_charge(100.0)
+	elif has_node("Super"):
 		get_node("Super").add_charge(100.0)
 	if has_node("/root/AudioManager"):
-		get_node("/root/AudioManager").play_sfx("super_activate")
+		get_node("/root/AudioManager").play_sfx("super", 1.0, 2.0)
 
 func _die(cause: String, immediate: bool = false) -> void:
 	if is_dying:
@@ -1453,8 +1455,9 @@ func _process_death_sequence(delta: float) -> void:
 
 	# Downward gravity pulling out of sky
 	velocity.y -= 25.0 * delta
-	velocity.x *= 0.97
-	velocity.z *= 0.97
+	var horiz_damp := pow(0.97, delta * 60.0)
+	velocity.x *= horiz_damp
+	velocity.z *= horiz_damp
 
 	move_and_slide()
 

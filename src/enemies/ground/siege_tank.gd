@@ -129,7 +129,7 @@ func _fire_heavy_shell(aim_point: Vector3) -> void:
 	if turret_node and turret_node.has_method("play_recoil"):
 		turret_node.play_recoil()
 
-	var p = ProjectileScene.instantiate()
+	var p = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 	var p_data = DamageDataClass.new(45.0, GameConstants.WeaponType.ROCKET, self, false, 20.0)
 	var spawn_pos: Vector3 = turret_node.get_muzzle_position() if (turret_node and turret_node.has_method("get_muzzle_position")) else ((turret_node.global_position if turret_node else global_position) + Vector3.UP * 1.5)
 	p.position = spawn_pos

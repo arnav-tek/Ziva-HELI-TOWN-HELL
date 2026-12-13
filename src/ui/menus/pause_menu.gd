@@ -32,7 +32,11 @@ func _connect_buttons() -> void:
 	if settings_btn:
 		settings_btn.pressed.connect(_on_settings_pressed)
 	if quit_btn:
-		quit_btn.pressed.connect(_on_quit_pressed)
+		if OS.has_feature("web"):
+			quit_btn.text = "FULLSCREEN"
+			quit_btn.pressed.connect(get_node("/root/SettingsStore").toggle_fullscreen)
+		else:
+			quit_btn.pressed.connect(_on_quit_pressed)
 
 func _enhance_ui() -> void:
 	if not panel:
@@ -68,8 +72,9 @@ func _enhance_ui() -> void:
 		var title = vbox.get_node_or_null("Title") as Label
 		if title:
 			title.text = "TACTICAL PAUSE // OPERATION ACTIVE"
-			title.add_theme_font_size_override("font_size", 16)
-			title.add_theme_color_override("font_color", Color(0.35, 0.9, 0.75))
+			title.theme_type_variation = &"TacticalTitle"
+			title.add_theme_font_size_override("font_size", 12)
+			title.add_theme_color_override("font_color", Color("38e2d4"))
 
 		# Add telemetry readout card if not already added
 		if not telemetry_label:
@@ -189,6 +194,10 @@ func toggle_pause() -> void:
 	var gm = get_node("/root/GameManager")
 	if not gm.current_state in [gm.RunState.ACTIVE, gm.RunState.EXTRACTION, gm.RunState.PAUSED] or get_node("/root/UIFlow").busy:
 		return
+	if gm.current_state != gm.RunState.PAUSED:
+		var p = get_tree().get_first_node_in_group("player")
+		if is_instance_valid(p) and "is_dying" in p and p.is_dying:
+			return
 	gm.toggle_pause()
 	visible = gm.current_state == gm.RunState.PAUSED
 	if visible:

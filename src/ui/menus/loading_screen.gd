@@ -57,12 +57,12 @@ var world_max_ms: float = 0.0
 var _last_frame_us: int = 0
 
 const TACTICAL_TIPS: Array[String] = [
-	"// TACTICAL INTEL: Anti-air missile locks can be defeated by deploying countermeasure flares [F / B].",
-	"// FLIGHT ADVICE: Ascending clears building collisions, but higher altitudes burn turbine fuel faster.",
+	"// TACTICAL INTEL: Anti-air missile locks can be defeated by deploying countermeasure flares [F / LB].",
+	"// FLIGHT ADVICE: Ascending [SPACE / SHIFT] clears rooftops, while descending [CTRL / C] hugs street cover.",
 	"// AVIONICS NOTE: Hold [RMB / LT] to paint and lock up to 6 targets for high-explosive Hellfire salvos.",
-	"// DAMAGE CONTROL: Airframe fire ignites below 30% hull. Seek extraction or immediate field repairs.",
-	"// AIR DEFENSE: Ground radar flak batteries track incoming gunships. Utilize evasive barrel rolls [SPACE / RB].",
-	"// RECON DISPATCH: Armored convoys and enemy siege walkers yield concentrated XP cores upon destruction."
+	"// DAMAGE CONTROL: Airframe fire ignites below 30% hull. Collect field repairs or secure extraction.",
+	"// AIR DEFENSE: Ground radar flak batteries track incoming gunships. Trigger evasive dash [ALT / X / RB].",
+	"// RECON DISPATCH: Armored convoys and enemy siege tanks drop physical XP cores collected via rotor magnet."
 ]
 
 const AIRCRAFT_SPECS := {
@@ -95,13 +95,14 @@ const AIRCRAFT_SPECS := {
 func _init() -> void:
 	layer = 125
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_build_ui()
 
 func _ready() -> void:
 	if not root_control:
 		_build_ui()
 
 func start_loading(path: String = "res://scenes/main_game.tscn", aircraft_id: String = "apache", duration_override: float = -1.0) -> void:
+	if not root_control:
+		_build_ui()
 	if phase not in [Phase.IDLE, Phase.FAILED]:
 		return
 	_attempt += 1
@@ -289,7 +290,8 @@ func _reveal(scene: Node) -> void:
 		await get_tree().process_frame
 		if attempt != _attempt or not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(scene) or scene.is_queued_for_deletion():
 			return
-		RenderingServer.force_draw(false)
+		if not OS.has_feature("web"):
+			RenderingServer.force_draw(false)
 		if attempt != _attempt or not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(scene) or scene.is_queued_for_deletion():
 			return
 
@@ -467,7 +469,7 @@ func _build_ui() -> void:
 	preview_viewport = SubViewport.new()
 	preview_viewport.own_world_3d = true
 	preview_viewport.size = Vector2i(720, 320)
-	preview_viewport.msaa_3d = Viewport.MSAA_4X
+	preview_viewport.msaa_3d = Viewport.MSAA_DISABLED if OS.has_feature("web") else Viewport.MSAA_2X
 	container.add_child(preview_viewport)
 	_setup_preview()
 
@@ -646,15 +648,6 @@ func _setup_preview() -> void:
 			if p_vis:
 				visual = p_vis.duplicate()
 
-	if not visual:
-		var p_res = load("res://scenes/player/player.tscn")
-		if p_res:
-			var temp_p = p_res.instantiate()
-			var p_vis = temp_p.get_node_or_null("Visuals")
-			if p_vis:
-				visual = p_vis.duplicate()
-			temp_p.free()
-
 	if visual:
 		visual.position = Vector3(0, 0.88, 0)
 		visual.rotation = Vector3(0, deg_to_rad(140.0), 0)
@@ -683,11 +676,6 @@ func _setup_preview() -> void:
 		preview_tail_rotor = visual.find_child("Tail_Rotor", true, false)
 		if not preview_tail_rotor:
 			preview_tail_rotor = visual.get_node_or_null("TailRotor")
-	else:
-		preload("res://src/enemies/raider_visuals.gd").build(preview_aircraft, "attack_gunship")
-		preview_rotor = preview_aircraft.find_child("AnimatedRotor", true, false)
-		if not preview_rotor:
-			preview_rotor = preview_aircraft.find_child("Main_Rotor", true, false)
 
 ## TacticalOverlay — Canvas overlay rendering cyber-military corner brackets and framing
 class TacticalOverlay extends Control:

@@ -69,36 +69,31 @@ func run() -> void:
 	root.get_node("CombatDirector").stop_wave_director()
 	var pause = current_scene.get_node("UI/PauseMenu")
 	await action("pause")
+	check(pause.visible, "pause menu is visible before restart")
 	await click(pause.restart_btn)
 	check(is_instance_valid(flow.confirmation), "actual Restart button opens confirmation")
+	if not is_instance_valid(flow.confirmation):
+		quit(1)
+		return
 	var old_id: String = gm.run_id
-	flow.confirmation.confirmed.emit()
-	flow.confirmation.hide()
+	await joy(JOY_BUTTON_B)
+	check(not is_instance_valid(flow.confirmation) and pause.visible and root.gui_get_focus_owner() == pause.restart_btn, "gamepad cancel restores Restart focus")
+	await click(pause.restart_btn)
+	await action("ui_right")
+	await joy(JOY_BUTTON_A)
 	check(await wait_run(), "confirmed Restart uses loading service")
 	check(gm.run_id != old_id and gm.selected_aircraft == "warlock" and gm.run_time < 1.0, "Restart initializes one fresh sortie with same aircraft")
 	root.get_node("CombatDirector").stop_wave_director()
-	# Offer cardinalities, invalid indices, consecutive choices, conflicting boss events.
-	var dialog = current_scene.upgrade_dialog
-	var rp = current_scene.player.get_node("RunProgression")
-	for count in [1, 2, 3]:
-		rp.current_offers.assign(["Reinforced Hull", "Field Repair", "Hair Trigger"].slice(0, count))
-		rp.queued_level_ups = 1
-		gm.change_state(gm.RunState.UPGRADE_CHOICE)
-		dialog.show_choices(rp.current_offers)
-		var buttons := [dialog.button_1, dialog.button_2, dialog.button_3]
-		check(buttons[count - 1].visible and (count == 3 or not buttons[count].visible), "%d upgrade cards hide unavailable slots" % count)
-		dialog._choose_card(-1)
-		check(dialog.visible, "invalid upgrade index preserves choice")
-		dialog._choose_card(0)
-	check(gm.current_state == gm.RunState.ACTIVE, "valid card resumes gameplay")
 	var xp = root.get_node("XpManager")
 	xp.reset_run()
 	var draft = current_scene.get_node("UI/LevelUpUi")
 	xp.add_xp(88) # Level-one and level-two requirements: 25 + 63.
 	var boss = current_scene.get_node("UI/BossDecisionDialog")
 	boss._on_boss_defeated()
+	await create_timer(0.45).timeout
 	check(boss.pending and draft.visible and not boss.visible, "boss decision waits for mandatory upgrade")
 	draft.card_buttons[0].pressed.emit()
+	await create_timer(draft.COMBAT_BREATHER + 0.2).timeout
 	check(draft.visible and xp.queued_level_ups == 1, "queued level-up presents next choice")
 	draft.card_buttons[0].pressed.emit()
 	await frames(3)
@@ -108,23 +103,18 @@ func run() -> void:
 	var results = current_scene.debrief_screen
 	var settled_run_id: String = gm.run_id
 	var earned_wallet: int = pm.wallet_credits
+	var settled_aircraft: String = gm.selected_aircraft
 	await click(results.retry_button)
-	await frames(12)
-	check(current_scene.name == "MainMenu" and not flow.busy and not paused, "Play Again returns to the front end without starting combat")
-	selection = current_scene.get_node("VehicleSelectionMenu")
-	check(selection.visible and root.gui_get_focus_owner() == selection.deploy_btn, "Play Again opens aircraft selection with Deploy focused")
-	check(gm.run_id == settled_run_id and pm.wallet_credits == earned_wallet and not root.get_node("CombatDirector").is_wave_active, "selection does not create another run or pay rewards again")
-	await click(selection.card_buttons[1])
-	await click(selection.deploy_btn)
-	check(await wait_run(), "Deploy after Play Again starts a fresh run through protected loading")
-	check(gm.run_id != settled_run_id and gm.selected_aircraft == "nighthawk", "the new run uses the newly selected aircraft")
+	check(await wait_run(), "Deploy Again starts a fresh run through protected loading")
+	check(gm.run_id != settled_run_id and gm.selected_aircraft == settled_aircraft, "redeployment retains the selected aircraft")
+	check(pm.wallet_credits == earned_wallet, "redeployment does not pay rewards twice")
 	root.get_node("CombatDirector").stop_wave_director()
 	gm.settle_extraction(false, "Test")
 	await create_timer(0.3).timeout
 	await screenshot("minimal-game-over")
 	await click(current_scene.debrief_screen.quit_button)
 	await frames(10)
-	check(current_scene.name == "MainMenu" and not current_scene.get_node("VehicleSelectionMenu").visible and not current_scene.get_node("HangarMenu").visible, "Quit returns to the main menu without opening another screen")
+	check(current_scene.name == "MainMenu" and not current_scene.get_node("VehicleSelectionMenu").visible and not current_scene.get_node("HangarMenu").visible, "Main Menu returns to the front end without opening another screen")
 	# Preference rollback and timeout; these tests also run with a real display.
 	store.preview_display(1)
 	check(is_instance_valid(store.display_dialog), "display change offers Keep/Revert")
@@ -139,7 +129,7 @@ func run() -> void:
 	check(store.values.window == 0, "windowed mode can be restored")
 	# Screen sizes. Canvas scaling preserves readability at smaller physical windows.
 	if captures:
-		for viewport_size in [Vector2i(960, 540), Vector2i(1920, 1080), Vector2i(2560, 1080)]:
+		for viewport_size in [Vector2i(800, 450), Vector2i(960, 540), Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(2560, 1080), Vector2i(3440, 1440)]:
 			root.size = viewport_size
 			await frames(4)
 			menu = current_scene
@@ -156,6 +146,11 @@ func run() -> void:
 			check(root.get_visible_rect().encloses(selection.deploy_btn.get_global_rect()), "Deploy button fits %dx%d" % [viewport_size.x, viewport_size.y])
 			await screenshot("size-%dx%d-aircraft" % [viewport_size.x, viewport_size.y])
 			selection._on_back_pressed()
+	await click(current_scene.academy_btn)
+	var tutorial_deadline := Time.get_ticks_msec() + 60000
+	while flow.busy and Time.get_ticks_msec() < tutorial_deadline:
+		await process_frame
+	check(current_scene.name == "FlightAcademy" and gm.current_state == gm.RunState.TUTORIAL and not paused, "Flight Academy loads and enables flight controls")
 	print("NAVIGATION_EDGES_RESULT checks=", checks, " failures=", JSON.stringify(failures))
 	if current_scene:
 		current_scene.queue_free()

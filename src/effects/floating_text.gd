@@ -11,18 +11,18 @@ enum TextType {
 	BOUNTY
 }
 
+const PIXEL_FONT_ASSET: Font = preload("res://src/effects/press_start_2p.ttf")
 static var pixel_font: Font = null
 
 static func get_pixel_font() -> Font:
 	if pixel_font == null:
-		var font_file = FontFile.new()
-		var font_path = "res://src/effects/press_start_2p.ttf"
-		if FileAccess.file_exists(font_path):
-			var bytes = FileAccess.get_file_as_bytes(font_path)
-			if bytes.size() > 0:
-				font_file.data = bytes
-				font_file.antialiasing = TextServer.FONT_ANTIALIASING_NONE
-				pixel_font = font_file
+		if PIXEL_FONT_ASSET != null:
+			var dup := PIXEL_FONT_ASSET.duplicate() as FontFile
+			if dup:
+				dup.antialiasing = TextServer.FONT_ANTIALIASING_NONE
+				pixel_font = dup
+			else:
+				pixel_font = PIXEL_FONT_ASSET
 		if pixel_font == null:
 			var sys = SystemFont.new()
 			sys.font_names = PackedStringArray(["Impact", "Arial Black", "Sans-Serif"])

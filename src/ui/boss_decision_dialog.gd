@@ -48,10 +48,11 @@ func _build_ui_layout() -> void:
 	panel.add_child(vbox)
 
 	title_label = Label.new()
-	title_label.text = "★ HOSTILE COMMAND GUNSHIP ELIMINATED ★"
+	title_label.text = "HOSTILE COMMAND GUNSHIP ELIMINATED"
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_label.add_theme_font_size_override("font_size", 20)
-	title_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2, 1.0))
+	title_label.theme_type_variation = &"TacticalTitle"
+	title_label.add_theme_font_size_override("font_size", 14)
+	title_label.add_theme_color_override("font_color", Color("ffd275"))
 	vbox.add_child(title_label)
 
 	var separator = HSeparator.new()
@@ -86,6 +87,18 @@ func _build_ui_layout() -> void:
 	overdrive_btn.pressed.connect(_on_overdrive_pressed)
 	btn_hbox.add_child(overdrive_btn)
 
+	for b in [extract_btn, overdrive_btn]:
+		b.mouse_entered.connect(func():
+			if not b.disabled and has_node("/root/AudioManager"):
+				get_node("/root/AudioManager").play_sfx("ui_hover")
+		)
+		b.focus_entered.connect(func():
+			if not b.disabled and has_node("/root/AudioManager"):
+				get_node("/root/AudioManager").play_sfx("ui_hover")
+		)
+	extract_btn.focus_neighbor_right = overdrive_btn.get_path()
+	overdrive_btn.focus_neighbor_left = extract_btn.get_path()
+
 func _connect_event_bus() -> void:
 	if has_node("/root/EventBus"):
 		get_node("/root/EventBus").boss_defeated.connect(_on_boss_defeated)
@@ -94,12 +107,12 @@ func _on_boss_defeated() -> void:
 	var manager = get_node("/root/GameManager")
 	if decision_made or (visible and reward_granted) or manager.current_state == manager.RunState.RESULTS:
 		return
-	var upgrade = get_parent().get_node_or_null("UpgradeDialog")
 	var draft = get_parent().get_node_or_null("LevelUpUi")
 	var xp = get_node_or_null("/root/XpManager")
-	if (upgrade and upgrade.visible) or (draft and draft.is_choosing) or (xp and xp.has_pending_level_ups()):
+	if (draft and draft.is_choosing) or (xp and xp.has_pending_level_ups()):
 		pending = true
-		manager.change_state(manager.RunState.UPGRADE_CHOICE)
+		# LevelUpUi owns the pause and state transition. Changing state before
+		# its delay completes prevents the queued draft from ever opening.
 		return
 	pending = false
 	# Show modal and pause action

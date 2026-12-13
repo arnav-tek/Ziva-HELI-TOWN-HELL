@@ -11,6 +11,8 @@ func _run_verification() -> void:
 	var game = game_scene.instantiate()
 	root.add_child(game)
 	current_scene = game
+	while not game.session_started:
+		await process_frame
 
 	var player = game.find_child("PlayerHelicopter", true, false)
 	var loot_mgr: LootManager = game.find_child("LootManager", true, false)
@@ -85,14 +87,9 @@ func _run_verification() -> void:
 			img.save_png("res://artifacts/pickup_collection_animation.png")
 			print("  [PASS] 6. Captured pickup_collection_animation.png screenshot.")
 
-	# If level up triggered an upgrade dialog, apply choice to unpause
-	var progression = player.get_node_or_null("RunProgression")
-	if progression:
-		while progression.queued_level_ups > 0:
-			progression.apply_upgrade_choice("Field Repair")
-	if game.has_node("UI/UpgradeDialog"):
-		game.get_node("UI/UpgradeDialog").hide()
-	game.get_tree().paused = false
+	var draft = game.get_node("UI/LevelUpUi")
+	if draft.is_choosing:
+		draft.card_buttons[0].pressed.emit()
 
 	# Wait for pickups to fully reach player and complete collection
 	await create_timer(0.4).timeout
@@ -101,8 +98,8 @@ func _run_verification() -> void:
 	if gm:
 		assert(gm.coins_collected > 0, "Coins must be collected and register in GameManager")
 		print("  [PASS] 7. Total coins collected: %d (Economy registered successfully)." % gm.coins_collected)
-	if progression:
-		print("  [PASS] 8. Run XP registered: %d XP (Level: %d)." % [progression.current_run_xp, progression.current_run_level])
+	var xp = root.get_node("XpManager")
+	assert(xp.total_xp_collected >= 25, "Collected XP reached the authoritative manager")
 
 	print("--- ALL PICKUP ANIMATION CHECKS PASSED ---")
 	quit(0)

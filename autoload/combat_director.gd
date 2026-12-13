@@ -45,6 +45,18 @@ const MAX_ACTIVE_POPULATION: int = 40
 var difficulty_level: String = "Normal"
 var difficulty_pop_factor: float = 1.0 # Casual: 0.65, Normal: 1.0, Hard: 1.12
 
+func set_difficulty(level: String) -> void:
+	match level:
+		"Casual":
+			difficulty_level = "Casual"
+			difficulty_pop_factor = 0.65
+		"Hard":
+			difficulty_level = "Hard"
+			difficulty_pop_factor = 1.12
+		_:
+			difficulty_level = "Normal"
+			difficulty_pop_factor = 1.0
+
 # Cumulative encounter counters (Section 8 Telemetry)
 var cumulative_spawns: int = 0
 var cumulative_shots_emitted: int = 0
@@ -138,6 +150,8 @@ func _on_run_state_changed(new_state: int, _previous: int) -> void:
 
 func start_wave_director() -> void:
 	stop_wave_director()
+	if has_node("/root/GameManager"):
+		set_difficulty(get_node("/root/GameManager").selected_difficulty)
 	seedable_rng.seed = encounter_seed
 	composition_pool.clear()
 	decision_history.clear()
@@ -159,6 +173,7 @@ func start_wave_director() -> void:
 	_setup_wave(1)
 
 func _setup_wave(wave_num: int) -> void:
+	preload("res://src/enemies/raider_visuals.gd").prewarm_wave(wave_num + 1)
 	transition_timer = 0.0
 	current_wave = wave_num
 	is_wave_active = true

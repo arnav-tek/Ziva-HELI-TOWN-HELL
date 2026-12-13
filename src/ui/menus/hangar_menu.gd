@@ -224,10 +224,26 @@ const WEAPON_MOD_METADATA: Array[Dictionary] = [
 ]
 
 func _ready() -> void:
+	theme = preload("res://src/ui/menus/menu_theme.gd").create()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_ui_layout()
 	refresh_ui()
+	resized.connect(func():
+		if is_visible_in_tree():
+			_sync_responsive_grids()
+	)
 	get_node("/root/ProfileManager").save_failed.connect(func(message): wallet_label.text = message)
+
+func _grid_column_count() -> int:
+	return 1 if size.x > 0.0 and size.x < 920.0 else 2
+
+func _sync_responsive_grids() -> void:
+	if not content_container:
+		return
+	var cols := _grid_column_count()
+	for child in content_container.get_children():
+		if child is GridContainer:
+			child.columns = cols
 
 func _build_ui_layout() -> void:
 	for child in get_children():
@@ -360,7 +376,7 @@ func _render_systems_tab(pm: Node) -> void:
 	content_container.add_child(desc_label)
 
 	var grid = GridContainer.new()
-	grid.columns = 2
+	grid.columns = _grid_column_count()
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 12)
@@ -457,7 +473,7 @@ func _render_perks_tab(pm: Node) -> void:
 	content_container.add_child(desc_label)
 
 	var grid = GridContainer.new()
-	grid.columns = 2
+	grid.columns = _grid_column_count()
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 12)
@@ -521,6 +537,8 @@ func _render_perks_tab(pm: Node) -> void:
 			var cost: int = prices[curr_rank]
 			btn.set_meta("purchase_key", "perk:" + perk_key)
 			btn.text = "TRAIN RANK %d — %d CR" % [curr_rank + 1, cost]
+			btn.disabled = not pm.can_afford(cost)
+			btn.tooltip_text = "Earn more credits to train this specialization." if btn.disabled else "Apply doctrine specialization"
 			btn.mouse_entered.connect(func():
 				if has_node("/root/AudioManager"):
 					get_node("/root/AudioManager").play_sfx("ui_hover")

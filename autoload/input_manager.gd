@@ -357,17 +357,6 @@ func get_aim_screen_position() -> Vector2:
 
 func _process(delta: float) -> void:
 	notice_timer = maxf(0.0, notice_timer - delta)
-	if controller_active:
-		var back: bool = Input.is_action_just_pressed("ui_cancel")
-		var tactical_back: bool = Input.is_action_just_pressed("mission_action") or Input.is_action_just_pressed("pause")
-		if back or tactical_back:
-			for dialog in get_tree().root.find_children("*", "AcceptDialog", true, false):
-				if dialog.visible and (back or dialog.get_meta("controller_tactical", false)):
-					if Engine.get_process_frames() <= int(dialog.get_meta("controller_open_frame", -100)) + 1: continue
-					get_node("/root/UIFlow").block_held_input()
-					dialog.canceled.emit()
-					dialog.hide()
-					break
 	var flow = get_node_or_null("/root/UIFlow")
 	var playing: bool = flow != null and flow.gameplay_input_allowed()
 	if not playing or not rumble_enabled: stop_damage_rumble()

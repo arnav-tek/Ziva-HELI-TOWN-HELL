@@ -402,6 +402,10 @@ func _clean_tracked_materials() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 
+	if not (OS.has_feature("editor") or OS.is_debug_build()):
+
+		return
+
 	if not (event is InputEventKey) or not event.is_pressed() or event.is_echo():
 
 		return

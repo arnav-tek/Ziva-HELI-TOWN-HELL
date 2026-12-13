@@ -5,7 +5,12 @@ extends RefCounted
 ## for the roguelite level-up draft system.
 
 static var _master_deck: Array = []
-static var _icons: Dictionary = {}
+const ICONS := [
+	preload("res://assets/ui/upgrades/cannon.svg"),
+	preload("res://assets/ui/upgrades/rocket.svg"),
+	preload("res://assets/ui/upgrades/missile.svg"),
+	preload("res://assets/ui/upgrades/tome.svg"),
+]
 
 static func get_eligible_cards(player: Node) -> Array:
 	var manager = player.get_node_or_null("SubsystemManager") if player else null
@@ -17,13 +22,7 @@ static func get_eligible_cards(player: Node) -> Array:
 	return result
 
 static func _get_icon(subsystem: int) -> Texture2D:
-	if not _icons.has(subsystem):
-		var names := ["cannon", "rocket", "missile", "tome"]
-		var svg = FileAccess.get_file_as_string("res://assets/ui/upgrades/%s.svg" % names[subsystem])
-		var image := Image.new()
-		if image.load_svg_from_string(svg) == OK:
-			_icons[subsystem] = ImageTexture.create_from_image(image)
-	return _icons.get(subsystem)
+	return ICONS[subsystem] if subsystem >= 0 and subsystem < ICONS.size() else null
 
 static func get_master_deck() -> Array:
 	if _master_deck.is_empty():

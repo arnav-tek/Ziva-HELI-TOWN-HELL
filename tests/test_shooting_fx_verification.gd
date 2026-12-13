@@ -12,7 +12,7 @@ func _init():
 class ShootingFXRunner extends Node:
 	var step: int = 0
 	var tests_passed: int = 0
-	var total_tests: int = 10
+	var total_tests: int = 11
 	var fx: Node = null
 
 	func _ready():
@@ -44,6 +44,8 @@ class ShootingFXRunner extends Node:
 			20:
 				_test_cleanup_transitions()
 			22:
+				_test_projectile_reuse()
+			24:
 				_finish_tests()
 
 	func _test_fx_manager_and_profiles():
@@ -228,6 +230,27 @@ class ShootingFXRunner extends Node:
 			tests_passed += 1
 		else:
 			print("  [FAIL] 10. Active effects remained after clear_combat_effects: %d" % total_active)
+
+	func _test_projectile_reuse() -> void:
+		var scene := preload("res://scenes/combat/projectile.tscn")
+		var first: Projectile = fx.acquire_projectile(scene)
+		add_child(first)
+		first.is_homing = true
+		first.collision_mask = 3
+		first.lifetime = 0.25
+		first.profile_id = "enemy_sam"
+		first.elapsed = 0.2
+		first._on_expire()
+		await get_tree().process_frame
+		var second: Projectile = fx.acquire_projectile(scene)
+		add_child(second)
+		var reset_ok := second == first and not second.is_homing and second.collision_mask == 6 and second.lifetime == 3.5 and second.elapsed == 0.0 and second.profile_id.is_empty() and second.visible
+		second.queue_free()
+		if reset_ok:
+			print("  [PASS] 11. Recycled shots clear their previous weapon state.")
+			tests_passed += 1
+		else:
+			print("  [FAIL] 11. Recycled shot still carries previous weapon state.")
 
 	func _finish_tests():
 		print("\n=== VERIFICATION SUMMARY ===")

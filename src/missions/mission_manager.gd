@@ -278,7 +278,7 @@ func _sam_hazard(delta: float, player: Node3D) -> void:
 	if hazard_warning > 0.0:
 		hazard_warning -= delta
 		if hazard_warning <= 0.0:
-			var projectile = preload("res://scenes/combat/projectile.tscn").instantiate()
+			var projectile = get_node("/root/FXManager").acquire_projectile(preload("res://scenes/combat/projectile.tscn"))
 			get_parent().add_child(projectile)
 			projectile.global_position = objective_site.global_position + Vector3.UP * 4
 			projectile.velocity = (hazard_aim - projectile.global_position).normalized() * 55.0

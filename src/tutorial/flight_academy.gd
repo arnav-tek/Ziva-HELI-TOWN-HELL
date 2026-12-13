@@ -16,6 +16,7 @@ enum TutorialStep {
 var current_step: TutorialStep = TutorialStep.TAKEOFF
 var waypoints_cleared: int = 0
 const TOTAL_WAYPOINTS: int = 3
+var is_prepared := false
 var dummies_destroyed: int = 0
 const TOTAL_DUMMIES: int = 2
 var flare_defended: bool = false
@@ -41,6 +42,16 @@ func _ready() -> void:
 	_setup_rings()
 	_connect_event_bus()
 	_update_step_ui()
+	is_prepared = true
+
+func activate_session() -> void:
+	var manager = get_node("/root/GameManager")
+	manager.change_state(manager.RunState.TUTORIAL)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
+		get_node("/root/UIFlow").return_to_menu()
+		get_viewport().set_input_as_handled()
 
 func _setup_ui() -> void:
 	if finish_btn:

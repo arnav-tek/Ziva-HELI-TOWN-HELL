@@ -180,7 +180,7 @@ func _fire_gun(aim_point: Vector3) -> bool:
 	var muzzle_socket := get_air_weapon_socket()
 	var muzzle_pos := get_air_weapon_origin()
 
-	var p = ProjectileScene.instantiate()
+	var p = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 	var p_data = DamageDataClass.new(8.0, GameConstants.WeaponType.MACHINE_GUN, self)
 	p.position = muzzle_pos
 	var parent_node: Node = get_tree().current_scene if get_tree().current_scene else get_parent()

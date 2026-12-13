@@ -13,7 +13,8 @@ var panel: PanelContainer
 var column: VBoxContainer
 var panel_style: StyleBoxFlat
 var owned_pause_state := -1
-var tactical_dialog: ConfirmationDialog
+const TacticalModal = preload("res://src/ui/menus/tactical_modal.gd")
+var tactical_dialog: TacticalModal
 
 class Navigation extends Control:
 	var manager: Node
@@ -167,45 +168,27 @@ func open_tactical_actions() -> void:
 	owned_pause_state = gm.current_state
 	gm.change_state(gm.RunState.PAUSED)
 	var message: String = manager.status_text + "\n\n" + ("Confirm to end this sortie and bank your rewards." if ready else "Confirm to request an extraction LZ. Your current task will be replaced." if allowed else "Secure the extraction LZ before confirming departure." if exfil else "Sortie extraction unlocks at wave 3. Continue the current objective.")
-	flow.confirm_action("TACTICAL OPERATIONS / COMBAT PAUSED", message, func():
-		_restore_owned_pause()
+	var extract := func():
 		if ready: manager.confirm_sortie_extraction()
 		else: manager.request_sortie_extraction()
-	)
-	tactical_dialog = flow.confirmation
+	tactical_dialog = flow.confirm_action("TACTICAL OPERATIONS / COMBAT PAUSED", message, extract, null, "CYCLE RADAR ZOOM")
 	if not is_instance_valid(tactical_dialog):
 		_restore_owned_pause()
 		return
 	var dialog := tactical_dialog
-	dialog.theme = preload("res://src/ui/menus/menu_theme.gd").create()
-	var dialog_panel := StyleBoxFlat.new()
-	dialog_panel.bg_color = Color("10232a")
-	dialog_panel.border_color = Color("547779")
-	dialog_panel.set_border_width_all(1)
-	dialog_panel.set_content_margin_all(12)
-	dialog.theme.set_stylebox("panel", "AcceptDialog", dialog_panel)
-	dialog.set_meta("controller_tactical", true)
-	dialog.set_meta("controller_open_frame", Engine.get_process_frames())
-	dialog.get_ok_button().disabled = not allowed
-	dialog.get_ok_button().text = "END SORTIE / EXTRACT" if ready else "REQUEST EXTRACTION"
-	dialog.get_cancel_button().text = "RETURN TO FLIGHT [B]"
-	dialog.add_button("CYCLE RADAR ZOOM", false, "radar")
-	dialog.custom_action.connect(func(key):
-		if key == "radar":
-			var radar = get_tree().current_scene.find_child("TacticalRadar", true, false) if get_tree().current_scene else null
-			if radar: radar.cycle_zoom()
-	)
-	dialog.window_input.connect(func(event: InputEvent):
-		if event.is_action_pressed("mission_action") or event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
-			dialog.hide()
-			dialog.set_input_as_handled()
+	dialog.additional_cancel_action = &"mission_action"
+	dialog.confirm_button.disabled = not allowed
+	dialog.confirm_button.text = "END SORTIE / EXTRACT" if ready else "REQUEST EXTRACTION"
+	dialog.cancel_button.text = "RETURN TO FLIGHT"
+	dialog.secondary_pressed.connect(func():
+		var radar = get_tree().current_scene.find_child("TacticalRadar", true, false)
+		if radar: radar.cycle_zoom()
 	)
 	dialog.visibility_changed.connect(func():
 		if not dialog.visible:
 			_restore_owned_pause()
 			tactical_dialog = null
 	)
-	dialog.get_cancel_button().grab_focus()
 
 func _label(parent: Node, font_size: int, color: Color) -> Label:
 	var label := Label.new()

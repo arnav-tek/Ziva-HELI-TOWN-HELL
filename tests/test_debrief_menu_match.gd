@@ -37,11 +37,11 @@ func run() -> void:
 	for button in results.find_children("*", "Button", true, false):
 		if button.is_visible_in_tree():
 			visible_buttons.append(button)
-	check(visible_buttons.size() == 2 and results.retry_button.text == "PLAY AGAIN" and results.quit_button.text == "QUIT", "only Play Again and Quit appear")
-	check(not results.breakdown_label.visible and results.find_children("*", "PanelContainer", true, false).is_empty(), "no results panel or scrolling report covers the game")
+	check(visible_buttons.size() == 3 and results.retry_button.text == "DEPLOY AGAIN" and results.hangar_button.text == "HANGAR" and results.quit_button.text == "MAIN MENU", "debrief presents all three destinations")
+	check(results.payout_details.visible and results.payout_details.text.contains("RISK LOST"), "debrief shows the itemized payout")
 	check(root.gui_get_focus_owner() == results.retry_button, "Play Again receives initial focus")
 	await action("ui_right")
-	check(root.gui_get_focus_owner() == results.quit_button, "keyboard navigation reaches Quit")
+	check(root.gui_get_focus_owner() == results.hangar_button, "keyboard navigation reaches Hangar")
 	await action("ui_left")
 	check(root.gui_get_focus_owner() == results.retry_button, "keyboard navigation returns to Play Again")
 	check(results.retry_button.get_theme_font("font") == FloatingText.get_pixel_font(), "overlay keeps the game pixel font")

@@ -40,6 +40,8 @@ var mesh_instance: MeshInstance3D = null
 var base_mat: StandardMaterial3D = null
 var original_scale: Vector3 = Vector3.ONE
 var run_generation: int = -1
+var recycler: Callable
+var coin_stack := 1
 
 func get_effective_magnet_radius() -> float:
 	match pickup_type:
@@ -86,14 +88,18 @@ func _ready() -> void:
 	add_to_group("pickups")
 	collision_layer = 8
 	collision_mask = 1
-	body_entered.connect(_on_body_entered)
-	if is_zero_approx(initial_base_y) and not is_zero_approx(position.y):
-		initial_base_y = position.y
-	elif is_zero_approx(initial_base_y):
-		initial_base_y = position.y
+	initial_base_y = position.y
 	bob_offset = randf() * TAU
 	original_scale = scale
-	_setup_mesh_and_material()
+	is_collected = false
+	is_attracting = false
+	current_speed = 0.0
+	target_player = null
+	if not body_entered.is_connected(_on_body_entered):
+		body_entered.connect(_on_body_entered)
+		_setup_mesh_and_material()
+	if base_mat:
+		base_mat.albedo_color.a = 1.0
 
 func _setup_mesh_and_material() -> void:
 	for c in get_children():
@@ -115,7 +121,7 @@ func _process(delta: float) -> void:
 		return
 	var xp = get_node_or_null("/root/XpManager")
 	if xp and run_generation != xp.run_generation:
-		queue_free()
+		_retire()
 		return
 	if is_attracting and not _can_collect(target_player):
 		is_attracting = false
@@ -276,7 +282,15 @@ func _collect(player: Node3D) -> void:
 		tween.tween_property(self, "scale", Vector3(0.02, 0.02, 0.02), 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		if base_mat:
 			tween.tween_property(base_mat, "albedo_color:a", 0.0, 0.10)
-		tween.chain().tween_callback(queue_free)
+		tween.chain().tween_callback(_retire)
+	else:
+		queue_free()
+
+func _retire() -> void:
+	if recycler.is_valid():
+		is_collected = true
+		hide()
+		recycler.call_deferred(self)
 	else:
 		queue_free()
 
@@ -298,7 +312,7 @@ func _apply_pickup_effect(player: Node3D) -> void:
 	match pickup_type:
 		PickupType.COIN:
 			if is_inside_tree() and has_node("/root/GameManager"):
-				get_node("/root/GameManager").collect_coins(ceili(pickup_value * bonus))
+				get_node("/root/GameManager").collect_coins(ceili(pickup_value * bonus / coin_stack) * coin_stack)
 		PickupType.FIELD_REPAIR:
 			if player.has_method("repair"):
 				player.repair(35.0) # Page 17: Restore 35 hull
@@ -327,10 +341,6 @@ func _apply_pickup_effect(player: Node3D) -> void:
 		PickupType.XP_GEM:
 			if has_node("/root/XpManager"):
 				get_node("/root/XpManager").add_xp(int(pickup_value))
-			elif player.has_node("RunProgression"):
-				player.get_node("RunProgression").add_run_xp(int(pickup_value))
-			elif is_inside_tree() and has_node("/root/GameManager"):
-				get_node("/root/GameManager").run_xp += int(pickup_value)
 		PickupType.SHIELD:
 			var dur: float = pickup_value if pickup_value > 0.0 else 8.0
 			if player.has_method("activate_shield"):
@@ -350,8 +360,8 @@ func _apply_pickup_effect(player: Node3D) -> void:
 			else:
 				if player.has_node("Weapons") and player.get_node("Weapons").has_method("activate_overdrive"):
 					player.get_node("Weapons").activate_overdrive(dur)
-				if player.has_node("Super"):
-					player.get_node("Super").add_charge(100.0)
+				if player.has_node("DevastationSuper"):
+					player.get_node("DevastationSuper").add_charge(100.0)
 		PickupType.BOMB:
 			_trigger_bomb_effect()
 

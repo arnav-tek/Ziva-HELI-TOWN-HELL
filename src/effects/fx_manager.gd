@@ -72,6 +72,32 @@ var active_composed_explosions: Array = []
 
 var gameplay_fx_root: Node3D = null
 var fragment_trail_emitter: BurningFragmentTrail = null
+const PROJECTILE_POOL_SIZE := 128
+var _available_projectiles: Array[Projectile] = []
+
+func acquire_projectile(scene: PackedScene) -> Projectile:
+	var projectile: Projectile = scene.instantiate() if _available_projectiles.is_empty() else _available_projectiles.pop_back()
+	projectile.prepare_reuse(_recycle_projectile)
+	projectile.show()
+	projectile.set_physics_process(true)
+	return projectile
+
+func _recycle_projectile(projectile: Projectile) -> void:
+	if not is_instance_valid(projectile) or projectile.is_queued_for_deletion():
+		return
+	if _available_projectiles.size() >= PROJECTILE_POOL_SIZE:
+		projectile.queue_free()
+		return
+	projectile.damage_data = null
+	projectile.target_node = null
+	if projectile.get_parent():
+		projectile.get_parent().remove_child(projectile)
+	_available_projectiles.append(projectile)
+
+func _exit_tree() -> void:
+	for projectile in _available_projectiles:
+		projectile.free()
+	_available_projectiles.clear()
 
 func _ready() -> void:
 	instance = self

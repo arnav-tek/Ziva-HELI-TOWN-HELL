@@ -169,11 +169,6 @@ func run() -> void:
 		if not game.debrief_screen.visible:
 			break
 		await click(game.debrief_screen.retry_button)
-		await frames(12)
-		check(current_scene.name == "MainMenu" and current_scene.get_node("VehicleSelectionMenu").visible, "Play Again opens aircraft selection cycle %d" % cycle)
-		var selection = current_scene.get_node("VehicleSelectionMenu")
-		await click(selection.card_buttons[(cycle + 1) % 3])
-		await click(selection.deploy_btn)
 		check(await wait_run(), "ready gameplay after death/retry cycle %d" % cycle)
 		game = current_scene
 		player = game.player

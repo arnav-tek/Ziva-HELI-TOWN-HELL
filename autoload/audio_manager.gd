@@ -30,6 +30,7 @@ var bgm_player_combat: AudioStreamPlayer
 var bgm_player_boss: AudioStreamPlayer
 var super_active_timer: float = 0.0
 var _shutting_down: bool = false
+var _web_audio_unlocked: bool = not OS.has_feature("web")
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -37,12 +38,24 @@ func _ready() -> void:
 	_generate_procedural_sounds()
 	_setup_bgm_players()
 	_connect_event_bus()
+	_prepare_music.call_deferred()
+
+func _input(event: InputEvent) -> void:
+	if _web_audio_unlocked:
+		return
+	if (event is InputEventMouseButton and event.pressed) or (event is InputEventKey and event.pressed) or (event is InputEventScreenTouch and event.pressed) or (event is InputEventJoypadButton and event.pressed):
+		_web_audio_unlocked = true
+		_start_or_resync_bgm_stems()
 
 func _process(delta: float) -> void:
 	_update_bgm_crossfade(delta)
+
+func _refresh_sfx_volume() -> void:
+	var volume := master_volume * sfx_volume
+	var base_db := linear_to_db(volume) if volume > 0.001 else -80.0
 	for player in player_pool:
 		if player.playing:
-			player.volume_db = -80.0 if master_volume * sfx_volume <= 0.001 else clampf(linear_to_db(master_volume * sfx_volume) + float(player.get_meta("volume_offset", 0.0)), -80.0, 6.0)
+			player.volume_db = -80.0 if volume <= 0.001 else clampf(base_db + float(player.get_meta("volume_offset", 0.0)), -80.0, 6.0)
 
 func _exit_tree() -> void:
 	_stop_audio_players()
@@ -103,19 +116,21 @@ func _setup_bgm_players() -> void:
 	bgm_player_boss.volume_db = -80.0
 	add_child(bgm_player_boss)
 
-	if is_inside_tree():
-		if bgm_player_calm.stream:
-			bgm_player_calm.play()
-		if bgm_player_combat.stream:
-			bgm_player_combat.play()
-		if bgm_player_boss.stream:
-			bgm_player_boss.play()
+	if is_inside_tree() and _web_audio_unlocked:
+		_start_or_resync_bgm_stems()
+
+func _start_or_resync_bgm_stems() -> void:
+	if not is_inside_tree():
+		return
+	for p in [bgm_player_calm, bgm_player_combat, bgm_player_boss]:
+		if is_instance_valid(p) and p.stream:
+			p.play(0.0)
 
 func _update_bgm_crossfade(delta: float) -> void:
 	if not is_instance_valid(bgm_player_calm) or not is_instance_valid(bgm_player_combat) or not is_instance_valid(bgm_player_boss):
 		return
 
-	if is_inside_tree():
+	if is_inside_tree() and _web_audio_unlocked:
 		if not bgm_player_calm.playing and bgm_player_calm.stream:
 			bgm_player_calm.play()
 		if not bgm_player_combat.playing and bgm_player_combat.stream:
@@ -190,11 +205,26 @@ func _generate_procedural_sounds() -> void:
 	sound_cache["thunder"] = _create_thunder_sound()
 	sound_cache["touchdown"] = _create_touchdown_sound()
 
-	# 3 Phase-synchronized procedural BGM streams
-	sound_cache["bgm_calm"] = _create_calm_stream()
-	sound_cache["bgm_combat"] = _create_combat_stream()
-	sound_cache["bgm_boss"] = _create_boss_stream()
+	sound_cache["bgm_calm"] = null
+	sound_cache["bgm_combat"] = null
+	sound_cache["bgm_boss"] = null
 	_load_sample_overrides()
+
+func _prepare_music() -> void:
+	var keys := ["bgm_calm", "bgm_combat", "bgm_boss"]
+	var synths := [_create_calm_stream, _create_combat_stream, _create_boss_stream]
+	for index in keys.size():
+		if sound_cache[keys[index]] == null:
+			# Give the menu a frame between the procedural tracks.
+			await get_tree().process_frame
+			if _shutting_down:
+				return
+			sound_cache[keys[index]] = synths[index].call()
+	bgm_player_calm.stream = sound_cache["bgm_calm"]
+	bgm_player_combat.stream = sound_cache["bgm_combat"]
+	bgm_player_boss.stream = sound_cache["bgm_boss"]
+	if _web_audio_unlocked:
+		_start_or_resync_bgm_stems()
 
 func _load_sample_overrides(base_path: String = "res://assets/audio") -> void:
 	recorded_music_layers = false
@@ -206,15 +236,20 @@ func _load_sample_overrides(base_path: String = "res://assets/audio") -> void:
 		var path := "%s/%s/%s.wav" % [base_path, folder, key]
 		if key == "helicopter_rotor":
 			path = base_path + "/sfx/helicopter_rotor_loop.wav"
-		if FileAccess.file_exists(path):
-			var sample := AudioStreamWAV.load_from_file(ProjectSettings.globalize_path(path))
-			if sample:
-				if folder == "music" or key == "helicopter_rotor":
-					sample.loop_mode = AudioStreamWAV.LOOP_FORWARD
-					sample.loop_begin = 0
-					sample.loop_end = int(sample.get_length() * sample.mix_rate)
-				sound_cache[key] = sample
-				if folder == "music": stems.append(sample)
+		var sample: AudioStreamWAV = null
+		if ResourceLoader.exists(path):
+			var loaded := ResourceLoader.load(path)
+			if loaded is AudioStreamWAV:
+				sample = (loaded as AudioStreamWAV).duplicate() as AudioStreamWAV
+		elif not path.begins_with("res://") and FileAccess.file_exists(path):
+			sample = AudioStreamWAV.load_from_file(ProjectSettings.globalize_path(path))
+		if sample:
+			if folder == "music" or key == "helicopter_rotor":
+				sample.loop_mode = AudioStreamWAV.LOOP_FORWARD
+				sample.loop_begin = 0
+				sample.loop_end = int(sample.get_length() * sample.mix_rate)
+			sound_cache[key] = sample
+			if folder == "music": stems.append(sample)
 	if stems.size() == 3:
 		recorded_music_layers = true
 		for stem in stems:
@@ -295,9 +330,11 @@ func trigger_alarm(alarm_name: String) -> void:
 
 func set_master_volume(val: float) -> void:
 	master_volume = clampf(val, 0.0, 1.0)
+	_refresh_sfx_volume()
 
 func set_sfx_volume(val: float) -> void:
 	sfx_volume = clampf(val, 0.0, 1.0)
+	_refresh_sfx_volume()
 
 func set_music_volume(val: float) -> void:
 	music_volume = clampf(val, 0.0, 1.0)

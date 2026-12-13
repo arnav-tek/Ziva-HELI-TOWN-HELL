@@ -132,7 +132,7 @@ func _fire_single_flak(aim_point: Vector3) -> void:
 	if not target_player or not is_instance_valid(target_player):
 		return
 
-	var p = ProjectileScene.instantiate()
+	var p = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 	var p_data = DamageDataClass.new(16.0, GameConstants.WeaponType.ROCKET, self, false, 8.0)
 	var spawn_pos: Vector3 = turret_node.global_position if turret_node else global_position + Vector3.UP * 1.5
 	p.position = spawn_pos

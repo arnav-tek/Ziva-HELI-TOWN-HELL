@@ -141,7 +141,7 @@ func _fire_salvo() -> void:
 	for target in launch_targets:
 		if not is_instance_valid(target) or not (target is Node3D):
 			continue
-		var p = ProjectileScene.instantiate()
+		var p = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 		var is_salvo_crit: bool = (randf() < 0.25)
 		var salvo_dmg: float = GameConstants.SALVO_MISSILE_DAMAGE * (1.75 if is_salvo_crit else 1.0)
 		var p_data = DamageDataClass.new(

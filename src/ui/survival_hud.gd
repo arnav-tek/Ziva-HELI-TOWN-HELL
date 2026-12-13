@@ -23,6 +23,12 @@ var mission_label: Label
 var cargo_label: Label
 var task_panel: Panel
 var fps_label: Label
+var weapon_slot_row: HBoxContainer
+var weapon_slot_labels: Array[Label] = []
+var weapon_reload_bar: ProgressBar
+var at_risk_label: Label
+var combo_badge_label: Label
+var combo_decay_bar: ProgressBar
 
 var last_known_xp: int = 0
 var xp_gain_float: Label = null
@@ -65,10 +71,28 @@ func _ready() -> void:
 	hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	fuel_bar = bar(Vector2(18, 88), Vector2(244, 6), Color("3ec6a6"))
 	fuel_caption = label("FUEL 100%", Vector2(18, 98), 10, Color("8fe0c3"))
-	ammo_label = label("Machine Gun: 300/300", Vector2(18, 116), 12)
-	flare_label = label("FLARES: 3/3", Vector2(18, 136), 12)
-	super_bar = bar(Vector2(18, 158), Vector2(244, 5), Color("a188ea"))
-	label("SUPER", Vector2(18, 169), 10, Color("b2a1d8"))
+	ammo_label = label("Machine Gun: 300/300", Vector2(18, 114), 11)
+	weapon_slot_row = HBoxContainer.new()
+	weapon_slot_row.name = "WeaponSlotRow"
+	weapon_slot_row.position = Vector2(18, 130)
+	weapon_slot_row.add_theme_constant_override("separation", 8)
+	weapon_slot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(weapon_slot_row)
+	var slot_short_names: Array[String] = ["[1]MG", "[2]MSL", "[3]RKT", "[4]FLK"]
+	weapon_slot_labels.clear()
+	for s_idx in range(slot_short_names.size()):
+		var s_lbl := Label.new()
+		s_lbl.text = slot_short_names[s_idx]
+		s_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		s_lbl.add_theme_font_size_override("font_size", 8)
+		s_lbl.add_theme_color_override("font_color", Color("ffd275") if s_idx == 0 else Color("6f8d97"))
+		weapon_slot_row.add_child(s_lbl)
+		weapon_slot_labels.append(s_lbl)
+	weapon_reload_bar = bar(Vector2(18, 143), Vector2(244, 3), Color("ff9f1c"))
+	weapon_reload_bar.visible = false
+	flare_label = label("FLARES: 3/3", Vector2(18, 150), 11)
+	super_bar = bar(Vector2(18, 168), Vector2(244, 5), Color("a188ea"))
+	label("SUPER", Vector2(18, 176), 9, Color("b2a1d8"))
 	stage_timer = label("0:45", Vector2.ZERO, 22)
 	stage_timer.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	stage_timer.offset_left = -140
@@ -109,6 +133,29 @@ func _ready() -> void:
 	fps_label.offset_top = 48
 	fps_label.offset_bottom = 64
 	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	at_risk_label = label("", Vector2.ZERO, 9, Color("ffd275"))
+	at_risk_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	at_risk_label.offset_left = -220
+	at_risk_label.offset_right = -20
+	at_risk_label.offset_top = 256
+	at_risk_label.offset_bottom = 272
+	at_risk_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	at_risk_label.visible = false
+	combo_badge_label = label("", Vector2.ZERO, 10, Color("ff9f1c"))
+	combo_badge_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	combo_badge_label.offset_left = -220
+	combo_badge_label.offset_right = -20
+	combo_badge_label.offset_top = 274
+	combo_badge_label.offset_bottom = 290
+	combo_badge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	combo_badge_label.visible = false
+	combo_decay_bar = bar(Vector2.ZERO, Vector2(174, 4), Color("ff9f1c"))
+	combo_decay_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	combo_decay_bar.offset_left = -194
+	combo_decay_bar.offset_right = -20
+	combo_decay_bar.offset_top = 292
+	combo_decay_bar.offset_bottom = 296
+	combo_decay_bar.visible = false
 	task_panel = Panel.new()
 	task_panel.position = Vector2(18, 192)
 	task_panel.size = Vector2(468, 52)
@@ -195,6 +242,24 @@ func refresh(manager: Node, player: Node3D) -> void:
 			high_score_label.text = str(best)
 			if manager.score > (pm.high_score if pm else 0) and (pm.high_score if pm else 0) > 0:
 				high_score_label.add_theme_color_override("font_color", Color("ffd700"))
+		if at_risk_label:
+			var risk: int = int(manager.at_risk_credits) if "at_risk_credits" in manager else 0
+			var banked: int = int(manager.banked_credits) if "banked_credits" in manager else 0
+			at_risk_label.visible = risk > 0 or banked > 0
+			if at_risk_label.visible:
+				at_risk_label.text = "BANKED %d / AT-RISK %d CR" % [banked, risk]
+		if combo_badge_label and combo_decay_bar:
+			var c_count: int = int(manager.combo_count) if "combo_count" in manager else 0
+			var c_timer: float = float(manager.combo_timer) if "combo_timer" in manager else 0.0
+			var c_mult: float = float(manager.combo_multiplier) if "combo_multiplier" in manager else 1.0
+			var show_combo: bool = c_count > 0 and c_timer > 0.0
+			combo_badge_label.visible = show_combo
+			combo_decay_bar.visible = show_combo
+			if show_combo:
+				combo_badge_label.text = "COMBO x%.1f (%d)" % [c_mult, c_count]
+				var c_col := Color("ffd275") if c_mult >= 3.0 else Color("ff9f1c")
+				combo_badge_label.add_theme_color_override("font_color", c_col)
+				combo_decay_bar.value = clampf((c_timer / manager.COMBO_TIMEOUT) * 100.0, 0.0, 100.0)
 	var director := get_node_or_null("/root/CombatDirector")
 	if director:
 		if director.transition_timer > 0.0:
@@ -215,14 +280,44 @@ func refresh(manager: Node, player: Node3D) -> void:
 				wave_subtitle.text = "WAVE %d / %s" % [director.current_wave, str(director.active_theme).to_upper()]
 	if is_instance_valid(player):
 		hp_label.text = "%d/%d" % [maxi(0, int(player.current_hull)), int(player.max_hull)]
-		var fuel_pct: int = int(100.0 * player.current_fuel / maxf(player.max_fuel, 1.0))
-		fuel_caption.text = "FUEL %d%%" % fuel_pct
-		if fuel_pct <= 15:
-			fuel_caption.add_theme_color_override("font_color", Color(1.0, 0.25, 0.2))
-		elif fuel_pct <= 30:
-			fuel_caption.add_theme_color_override("font_color", Color(1.0, 0.75, 0.2))
+		var fuel_pct: int = maxi(0, int(100.0 * player.current_fuel / maxf(player.max_fuel, 1.0)))
+		if player.current_fuel <= 0.0:
+			fuel_caption.text = "0% FUEL - HULL FAILING!"
+			var pulse_red := fmod(float(Time.get_ticks_msec()) * 0.006, 1.0) < 0.55
+			fuel_caption.add_theme_color_override("font_color", Color(1.0, 0.22, 0.2) if pulse_red else Color(1.0, 0.78, 0.25))
 		else:
-			fuel_caption.add_theme_color_override("font_color", Color("8fe0c3"))
+			fuel_caption.text = "FUEL %d%%" % fuel_pct
+			if fuel_pct <= 15:
+				fuel_caption.add_theme_color_override("font_color", Color(1.0, 0.25, 0.2))
+			elif fuel_pct <= 30:
+				fuel_caption.add_theme_color_override("font_color", Color(1.0, 0.75, 0.2))
+			else:
+				fuel_caption.add_theme_color_override("font_color", Color("8fe0c3"))
+		if player.has_node("Weapons"):
+			var wp = player.get_node("Weapons")
+			var active_idx: int = int(wp.current_weapon_idx)
+			var slot_names: Array[String] = ["[1]MG", "[2]MSL", "[3]RKT", "[4]FLK"]
+			for s_i in range(mini(weapon_slot_labels.size(), 4)):
+				var s_lbl: Label = weapon_slot_labels[s_i]
+				var w_st: Dictionary = wp.weapon_states.get(s_i, {})
+				var is_rel: bool = bool(w_st.get("is_reloading", false))
+				var s_ammo: int = int(w_st.get("ammo", 0))
+				if s_i == active_idx:
+					s_lbl.text = ">%s" % slot_names[s_i]
+					s_lbl.add_theme_color_override("font_color", Color("ff9f1c") if is_rel else Color("ffd275"))
+				else:
+					s_lbl.text = slot_names[s_i]
+					s_lbl.add_theme_color_override("font_color", Color("e76f51") if s_ammo <= 0 else Color("6f8d97"))
+			if weapon_reload_bar:
+				var cur_st: Dictionary = wp.weapon_states.get(active_idx, {})
+				var cur_rel: bool = bool(cur_st.get("is_reloading", false))
+				weapon_reload_bar.visible = cur_rel
+				if cur_rel:
+					var base_rel: float = float(GameConstants.WEAPONS.get(active_idx, {}).get("reload_time", 1.5))
+					var rel_mult: float = maxf(float(wp.reload_multipliers.get(active_idx, 1.0)), 0.1)
+					var total_rel: float = maxf(base_rel / rel_mult, 0.05)
+					var rem_rel: float = float(cur_st.get("reload_timer", 0.0))
+					weapon_reload_bar.value = clampf((1.0 - (rem_rel / total_rel)) * 100.0, 0.0, 100.0)
 		var progression := get_node_or_null("/root/XpManager")
 		if progression:
 			var level: int = progression.current_level

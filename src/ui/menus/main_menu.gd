@@ -17,12 +17,21 @@ const LoadingScreenScript = preload("res://src/ui/menus/loading_screen.gd")
 @onready var credits_label: Label = $TopBar/CreditsLabel
 @onready var salvage_label: Label = $TopBar/SalvageLabel
 var high_score_label: Label
-@onready var manual_dialog: AcceptDialog = $FlightManualDialog
+const TacticalModal = preload("res://src/ui/menus/tactical_modal.gd")
+var manual_dialog: Control
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_node("/root/UIFlow").menu_ready()
 	get_node("/root/GameManager").change_state(get_node("/root/GameManager").RunState.MENU)
+	var legacy_academy := get_node_or_null("VBoxContainer/AcademyBtn") as Control
+	if legacy_academy:
+		legacy_academy.visible = false
+	academy_btn = get_node_or_null("AcademyBtn") as Button
+	if not academy_btn:
+		academy_btn = Button.new()
+		academy_btn.name = "AcademyBtn"
+		add_child(academy_btn)
 	_setup_buttons()
 	_update_wallet_display()
 	_polish_operations_center()
@@ -36,9 +45,19 @@ func _ready() -> void:
 			_sync_overlay_focus()
 			start_btn.grab_focus()
 		)
-	if manual_dialog:
-		manual_dialog.confirmed.connect(func(): manual_btn.grab_focus())
-		manual_dialog.canceled.connect(func(): manual_btn.grab_focus())
+	manual_dialog = TacticalModal.new()
+	manual_dialog.name = "FlightManualDialog"
+	add_child(manual_dialog)
+	manual_dialog.build("FLIGHT MANUAL", "", "", "Close", "Flight Academy", 400.0)
+	manual_dialog.canceled.connect(manual_dialog.hide)
+	manual_dialog.secondary_pressed.connect(func():
+		manual_dialog.hide()
+		get_node("/root/UIFlow").load_destination("res://scenes/tutorial/flight_academy.tscn")
+	)
+	manual_dialog.visibility_changed.connect(func():
+		if not manual_dialog.visible and manual_btn.is_visible_in_tree():
+			manual_btn.grab_focus()
+	)
 
 	if has_node("/root/GameManager"):
 		var gm = get_node("/root/GameManager")
@@ -50,7 +69,7 @@ func _ready() -> void:
 			call_deferred("_on_start_pressed")
 
 func _setup_buttons() -> void:
-	var buttons = [start_btn, hangar_btn, settings_btn, manual_btn, exit_btn]
+	var buttons = [start_btn, hangar_btn, settings_btn, manual_btn, academy_btn, exit_btn]
 	for b in buttons:
 		if b:
 			b.mouse_entered.connect(func():
@@ -66,8 +85,14 @@ func _setup_buttons() -> void:
 		start_btn.pressed.connect(_on_start_pressed)
 		start_btn.focus_neighbor_top = exit_btn.get_path()
 		start_btn.focus_neighbor_bottom = hangar_btn.get_path()
+		if academy_btn:
+			start_btn.focus_neighbor_right = academy_btn.get_path()
 	if academy_btn:
-		academy_btn.visible = false
+		academy_btn.visible = true
+		academy_btn.pressed.connect(func(): get_node("/root/UIFlow").load_destination("res://scenes/tutorial/flight_academy.tscn"))
+		academy_btn.focus_neighbor_left = manual_btn.get_path() if manual_btn else start_btn.get_path()
+		academy_btn.focus_neighbor_top = manual_btn.get_path() if manual_btn else start_btn.get_path()
+		academy_btn.focus_neighbor_bottom = exit_btn.get_path() if exit_btn else start_btn.get_path()
 	if hangar_btn:
 		hangar_btn.pressed.connect(_on_hangar_pressed)
 		hangar_btn.focus_neighbor_top = start_btn.get_path()
@@ -80,10 +105,22 @@ func _setup_buttons() -> void:
 		manual_btn.pressed.connect(_on_manual_pressed)
 		manual_btn.focus_neighbor_top = settings_btn.get_path()
 		manual_btn.focus_neighbor_bottom = exit_btn.get_path()
+		if academy_btn:
+			manual_btn.focus_neighbor_right = academy_btn.get_path()
 	if exit_btn:
 		exit_btn.pressed.connect(_on_exit_pressed)
 		exit_btn.focus_neighbor_top = manual_btn.get_path()
 		exit_btn.focus_neighbor_bottom = start_btn.get_path()
+		if academy_btn:
+			exit_btn.focus_neighbor_right = academy_btn.get_path()
+		exit_btn.visible = not OS.has_feature("web")
+		if OS.has_feature("web") and manual_btn and start_btn:
+			exit_btn.text = "FULLSCREEN"
+			exit_btn.visible = true
+			exit_btn.pressed.disconnect(_on_exit_pressed)
+			exit_btn.pressed.connect(get_node("/root/SettingsStore").toggle_fullscreen)
+			exit_btn.focus_neighbor_top = manual_btn.get_path()
+			start_btn.focus_neighbor_top = exit_btn.get_path()
 
 
 func _update_wallet_display() -> void:
@@ -140,17 +177,8 @@ func _on_settings_pressed() -> void:
 func _on_manual_pressed() -> void:
 	if has_node("/root/AudioManager"):
 		get_node("/root/AudioManager").play_sfx("ui_click")
-	if manual_dialog:
-		manual_dialog.dialog_text = ""
-		var reference = manual_dialog.get_node_or_null("ControlsText")
-		if not reference:
-			reference = RichTextLabel.new()
-			reference.name = "ControlsText"
-			reference.custom_minimum_size = Vector2(800, 420)
-			reference.scroll_active = true
-			manual_dialog.add_child(reference)
-		reference.text = get_node("/root/InputManager").controls_reference()
-		manual_dialog.popup_centered(Vector2i(900, 540))
+	manual_dialog.set_message(get_node("/root/InputManager").controls_reference())
+	manual_dialog.open()
 
 func _on_exit_pressed() -> void:
 	get_node("/root/UIFlow").confirm_action("Quit game?", "Your completed rewards and purchases are saved.", get_node("/root/UIFlow").quit_game, exit_btn)
@@ -174,7 +202,7 @@ func _polish_operations_center() -> void:
 	var teal := Color("385e66")
 	var paper := Color("e1ece2")
 	var pixel_font := preload("res://src/effects/floating_text.gd").get_pixel_font()
-	var ui_theme := Theme.new()
+	var ui_theme := preload("res://src/ui/menus/menu_theme.gd").create()
 	ui_theme.default_font_size = 16
 	for type_name in ["Button", "OptionButton"]:
 		ui_theme.set_stylebox("normal", type_name, _pixel_plate(teal, Color("23323d")))
@@ -193,21 +221,26 @@ func _polish_operations_center() -> void:
 	theme = ui_theme
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	$Background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg_fill := StyleBoxFlat.new()
+	bg_fill.bg_color = Color("080f14")
+	$Background.add_theme_stylebox_override("panel", bg_fill)
 	var backdrop := TextureRect.new()
 	backdrop.name = "PixelHangarBackdrop"
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	backdrop.stretch_mode = TextureRect.STRETCH_SCALE
 	backdrop.texture = load("res://assets/ui/pixel_hangar_menu.png")
 	$Background.add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	$TopBar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	$TopBar.offset_left = 80
 	$TopBar.offset_top = -32
 	$TopBar.offset_right = -80
 	$TopBar.offset_bottom = -8
 	$TopBar.add_theme_constant_override("separation", 10)
-	$TopBar/TitleLabel.text = ""
+	$TopBar/TitleLabel.text = "HELI-TOWN HELL"
+	$TopBar/TitleLabel.theme_type_variation = &"TacticalTitle"
+	$TopBar/TitleLabel.add_theme_font_size_override("font_size", 12)
 	for label in [credits_label, salvage_label, high_score_label]:
 		if label:
 			label.add_theme_font_override("font", pixel_font)
@@ -228,7 +261,7 @@ func _polish_operations_center() -> void:
 	pixel_theme.default_font_size = 14
 	box.theme = pixel_theme
 	var actions := [start_btn, hangar_btn, settings_btn, manual_btn, exit_btn]
-	var texts := ["SELECT AIRFRAME", "HANGAR & ARMORY", "PILOT SETTINGS", "FLIGHT MANUAL", "EXIT"]
+	var texts := ["SELECT AIRFRAME", "HANGAR & ARMORY", "PILOT SETTINGS", "FLIGHT MANUAL", "FULLSCREEN" if OS.has_feature("web") else "EXIT"]
 	for index in actions.size():
 		var button: Button = actions[index]
 		if not button:
@@ -240,7 +273,14 @@ func _polish_operations_center() -> void:
 		button.add_theme_font_size_override("font_size", 14)
 		_decorate_plate(button)
 	if academy_btn:
-		academy_btn.visible = false
+		academy_btn.theme = pixel_theme
+		academy_btn.text = "FLIGHT ACADEMY"
+		academy_btn.custom_minimum_size = Vector2(228, 42)
+		academy_btn.size = Vector2(228, 42)
+		academy_btn.position = Vector2(968, 616)
+		academy_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		academy_btn.add_theme_font_size_override("font_size", 12)
+		_decorate_plate(academy_btn)
 	var a_lbl = get_node_or_null("VBoxContainer/AircraftLabel")
 	if a_lbl:
 		a_lbl.visible = false
@@ -248,6 +288,7 @@ func _polish_operations_center() -> void:
 	if a_sel:
 		a_sel.visible = false
 	var footer := _label("TACTICAL SURVIVAL / READY TO FLY", Vector2.ZERO, 12, paper)
+	footer.name = "OperationsFooter"
 	footer.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	footer.offset_left = -210
 	footer.offset_right = 210
@@ -256,11 +297,44 @@ func _polish_operations_center() -> void:
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	footer.add_theme_font_override("font", pixel_font)
 	# All menu actions stay live Controls above the image.
-	for overlay in [get_node_or_null("HangarMenu"), get_node_or_null("SettingsMenu"), get_node_or_null("VehicleSelectionMenu")]:
+	for overlay in [get_node_or_null("HangarMenu"), get_node_or_null("SettingsMenu"), get_node_or_null("VehicleSelectionMenu"), manual_dialog]:
 		if overlay:
 			move_child(overlay, get_child_count() - 1)
+	if not resized.is_connected(_fit_operations_center):
+		resized.connect(_fit_operations_center)
+	_fit_operations_center()
 	modulate.a = 0
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.3)
+
+func _fit_operations_center() -> void:
+	if size.x <= 1.0 or size.y <= 1.0:
+		return
+	var fit := minf(size.x / 1280.0, size.y / 720.0)
+	var stage_size := Vector2(1280.0, 720.0) * fit
+	var origin := (size - stage_size) * 0.5
+	var backdrop := $Background.get_node_or_null("PixelHangarBackdrop") as Control
+	if backdrop:
+		backdrop.position = origin
+		backdrop.size = stage_size
+	var box := get_node_or_null("VBoxContainer") as Control
+	if box:
+		box.scale = Vector2.ONE * fit
+		box.position = origin + Vector2(88.0, 177.0) * fit
+	if academy_btn:
+		academy_btn.scale = Vector2.ONE * fit
+		academy_btn.position = origin + Vector2(968.0, 616.0) * fit
+	var top_bar := get_node_or_null("TopBar") as Control
+	if top_bar:
+		top_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		top_bar.size = Vector2(1120.0, 24.0)
+		top_bar.scale = Vector2.ONE * fit
+		top_bar.position = origin + Vector2(80.0, 686.0) * fit
+	var footer := get_node_or_null("OperationsFooter") as Control
+	if footer:
+		footer.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		footer.size = Vector2(420.0, 22.0)
+		footer.scale = Vector2.ONE * fit
+		footer.position = origin + Vector2(430.0, 666.0) * fit
 
 func _pixel_plate(fill: Color, edge: Color) -> StyleBoxFlat:
 	var plate := _style(fill, edge, 3)

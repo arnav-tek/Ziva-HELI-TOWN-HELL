@@ -90,6 +90,13 @@ const PRESET_NIGHT := {
 var rain_particles: CPUParticles3D
 
 func _ready() -> void:
+	var settings = get_node_or_null("/root/SettingsStore")
+	if settings and dir_light:
+		dir_light.shadow_enabled = settings.values.shadows
+		settings.changed.connect(func(key: String):
+			if key.is_empty() or key == "shadows":
+				dir_light.shadow_enabled = settings.values.shadows
+		)
 	_build_color_grade()
 	_setup_rain_particles()
 	_apply_preset(PRESET_DAY, 0.0)

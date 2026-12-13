@@ -261,6 +261,8 @@ func _on_reticle_draw() -> void:
 		reticle_widget.draw_circle(rel_barrel, 4.0, Color(1.0, 0.35, 0.2, 0.95))
 		reticle_widget.draw_line(center, rel_barrel, Color(1.0, 0.65, 0.2, 0.45), 1.2)
 
+var _targeting_was_active := false
+
 func _process(delta: float) -> void:
 	telemetry_timer -= delta
 	if telemetry_timer <= 0:
@@ -273,7 +275,14 @@ func _process(delta: float) -> void:
 	_update_border_warnings()
 	_update_reticle()
 	if targeting_overlay:
-		targeting_overlay.queue_redraw()
+		var targeting_active := false
+		if is_instance_valid(player_helicopter):
+			var turret = player_helicopter.turret
+			var salvo = player_helicopter.get_node_or_null("Salvo")
+			targeting_active = (is_instance_valid(turret) and is_instance_valid(turret.current_target_node)) or (is_instance_valid(salvo) and not salvo.current_locks.is_empty())
+		if targeting_active or _targeting_was_active:
+			targeting_overlay.queue_redraw()
+		_targeting_was_active = targeting_active
 
 func _update_blood_vignette(delta: float) -> void:
 	if not blood_overlay or not blood_material:
@@ -379,8 +388,16 @@ func _update_missile_warnings(delta: float) -> void:
 
 	if lock_warning_banner:
 		var mortal_alarm: bool = is_instance_valid(player_helicopter) and player_helicopter.mortal_alarm_timer > 0.0
-		lock_warning_banner.text = "EMERGENCY / HULL CRITICAL / EVADE" if mortal_alarm else ("MISSILE INBOUND / DEPLOY FLARES" if incoming_missiles > 0 else "RADAR LOCK / BREAK LINE OF SIGHT")
-		if is_under_sam_lock or incoming_missiles > 0 or mortal_alarm:
+		var fuel_depleted: bool = is_instance_valid(player_helicopter) and player_helicopter.current_fuel <= 0.0
+		if mortal_alarm:
+			lock_warning_banner.text = "EMERGENCY / HULL CRITICAL / EVADE"
+		elif incoming_missiles > 0:
+			lock_warning_banner.text = "MISSILE INBOUND / DEPLOY FLARES [F]"
+		elif fuel_depleted:
+			lock_warning_banner.text = "CRITICAL: 0% FUEL / HULL INTEGRITY FAILING"
+		else:
+			lock_warning_banner.text = "RADAR LOCK / BREAK LINE OF SIGHT"
+		if is_under_sam_lock or incoming_missiles > 0 or mortal_alarm or fuel_depleted:
 			lock_warning_banner.visible = mortal_alarm or incoming_missiles > 0 or fmod(alert_flash_timer, 2.0) < 1.3
 		else:
 			lock_warning_banner.visible = false

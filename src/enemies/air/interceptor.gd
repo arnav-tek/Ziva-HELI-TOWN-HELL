@@ -146,7 +146,7 @@ func _fire_interceptor_round() -> bool:
 	var fire_aim = committed_aim_point if aim_committed else cached_aim_point
 	if not air_weapon_can_fire(fire_aim, true): return false
 	var muzzle_socket := get_air_weapon_socket()
-	var p = ProjectileScene.instantiate()
+	var p = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 	var p_data = DamageDataClass.new(9.0, GameConstants.WeaponType.MACHINE_GUN, self)
 	var spawn_pos := get_air_weapon_origin()
 	p.position = spawn_pos

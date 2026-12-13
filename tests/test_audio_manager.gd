@@ -3,6 +3,9 @@ extends SceneTree
 ## Verification test for AudioManager procedural SFX & dynamic retro synth BGM loop
 
 func _init() -> void:
+	run.call_deferred()
+
+func run() -> void:
 	print("--- BEGIN AUDIO MANAGER VERIFICATION ---")
 	var tests_passed: int = 0
 	var total_tests: int = 6
@@ -20,6 +23,8 @@ func _init() -> void:
 		root.add_child(audio_mgr)
 	if audio_mgr.sound_cache.is_empty():
 		audio_mgr._ready()
+	while audio_mgr.bgm_player_boss.stream == null:
+		await process_frame
 
 	# 1. Verify BGM stream generation and looping properties
 	if audio_mgr.sound_cache.has("bgm_calm") and audio_mgr.sound_cache.has("bgm_combat") and audio_mgr.sound_cache.has("bgm_boss"):

@@ -79,6 +79,7 @@ var card_tags: Array[Label] = []
 
 var deploy_btn: Button
 var biome_selector: OptionButton
+var difficulty_selector: OptionButton
 var preview_hint: Label
 var back_btn: Button
 var armory_btn: Button
@@ -358,21 +359,22 @@ func _setup_3d_stage() -> void:
 	viewport.own_world_3d = true
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
-	viewport.size = Vector2i(1280, 720)
+	viewport.size = Vector2i(768, 480) if OS.has_feature("web") else Vector2i(1280, 800)
 	stage_container.add_child(viewport)
 	stage_viewport = viewport
 
 	# 1. World Environment
+	var is_web := OS.has_feature("web")
 	var env_node = WorldEnvironment.new()
 	var env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("0a1016") # Deep military hangar atmosphere
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("25323d") # Subtle neutral fill
-	env.ambient_light_energy = 0.85
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.15
-	env.fog_enabled = true
+	env.ambient_light_color = Color("344654") if is_web else Color("25323d")
+	env.ambient_light_energy = 1.25 if is_web else 0.85
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR if is_web else Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.10 if is_web else 1.15
+	env.fog_enabled = not is_web
 	env.fog_light_color = Color("0d131a")
 	env.fog_density = 0.012
 	env.fog_sky_affect = 0.0
@@ -388,32 +390,33 @@ func _setup_3d_stage() -> void:
 	stage_camera.fov = 31.0
 	stage_camera.current = true
 
-	# 3. Studio Directional Lights (Key, Left Fill, Back Rim)
+	# 3. Studio Directional Lights (single-pass unshadowed on WebGL2 to avoid multi-light shader compile stalls)
 	var key_light = DirectionalLight3D.new()
 	key_light.name = "KeyLight"
 	key_light.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(-22)) * Basis(Vector3.RIGHT, deg_to_rad(-36)), Vector3(-2, 9, 6))
 	key_light.light_color = Color("fff8ee")
-	key_light.light_energy = 1.45
-	key_light.shadow_enabled = true
+	key_light.light_energy = 1.55 if is_web else 1.45
+	key_light.shadow_enabled = not is_web
 	key_light.shadow_bias = 0.03
 	key_light.directional_shadow_max_distance = 25.0
 	viewport.add_child(key_light)
 
-	var fill_light = DirectionalLight3D.new()
-	fill_light.name = "FillLight"
-	fill_light.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(45)) * Basis(Vector3.RIGHT, deg_to_rad(-24)), Vector3(7, 6, 4))
-	fill_light.light_color = Color("7a9db5")
-	fill_light.light_energy = 0.50
-	fill_light.shadow_enabled = false
-	viewport.add_child(fill_light)
+	if not is_web:
+		var fill_light = DirectionalLight3D.new()
+		fill_light.name = "FillLight"
+		fill_light.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(45)) * Basis(Vector3.RIGHT, deg_to_rad(-24)), Vector3(7, 6, 4))
+		fill_light.light_color = Color("7a9db5")
+		fill_light.light_energy = 0.50
+		fill_light.shadow_enabled = false
+		viewport.add_child(fill_light)
 
-	var rim_light = DirectionalLight3D.new()
-	rim_light.name = "RimLight"
-	rim_light.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(-145)) * Basis(Vector3.RIGHT, deg_to_rad(-28)), Vector3(-5, 8, -6))
-	rim_light.light_color = Color("a0c4dc")
-	rim_light.light_energy = 0.70
-	rim_light.shadow_enabled = false
-	viewport.add_child(rim_light)
+		var rim_light = DirectionalLight3D.new()
+		rim_light.name = "RimLight"
+		rim_light.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(-145)) * Basis(Vector3.RIGHT, deg_to_rad(-28)), Vector3(-5, 8, -6))
+		rim_light.light_color = Color("a0c4dc")
+		rim_light.light_energy = 0.70
+		rim_light.shadow_enabled = false
+		viewport.add_child(rim_light)
 
 	# 4. Hangar Ground Floor & Military Environment
 	_build_hangar_environment(viewport)
@@ -767,15 +770,16 @@ func _build_hangar_environment(viewport: SubViewport) -> void:
 		lamp_bulb.position = Vector3(x_pos, 4.80, -12.8)
 		viewport.add_child(lamp_bulb)
 
-		var lamp_spot = SpotLight3D.new()
-		lamp_spot.light_color = Color("ff9922")
-		lamp_spot.light_energy = 2.6
-		lamp_spot.spot_range = 14.0
-		lamp_spot.spot_angle = 55.0
-		lamp_spot.spot_attenuation = 1.15
-		lamp_spot.position = Vector3(x_pos, 4.75, -12.8)
-		lamp_spot.rotation_degrees = Vector3(-75.0, 0.0, 0.0)
-		viewport.add_child(lamp_spot)
+		if not OS.has_feature("web"):
+			var lamp_spot = SpotLight3D.new()
+			lamp_spot.light_color = Color("ff9922")
+			lamp_spot.light_energy = 2.6
+			lamp_spot.spot_range = 14.0
+			lamp_spot.spot_angle = 55.0
+			lamp_spot.spot_attenuation = 1.15
+			lamp_spot.position = Vector3(x_pos, 4.75, -12.8)
+			lamp_spot.rotation_degrees = Vector3(-75.0, 0.0, 0.0)
+			viewport.add_child(lamp_spot)
 
 	# Horizontal steel crane support girder spanning the back wall
 	var girder = MeshInstance3D.new()
@@ -935,10 +939,13 @@ func _build_ui_layout() -> void:
 	stage_container.stretch = true
 	stage_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(stage_container)
+	stage_container.position = Vector2(24, 116)
+	stage_container.size = Vector2(744, 464)
 	var layout := Control.new()
 	layout.name = "UIOverlay"
 	layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(layout)
+	layout.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 
 	var header := VBoxContainer.new()
 	header.name = "HeaderBox"
@@ -1052,17 +1059,40 @@ func _build_ui_layout() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	details.add_child(spacer)
+	var sortie_options := HBoxContainer.new()
+	sortie_options.name = "SortieOptionsRow"
+	sortie_options.add_theme_constant_override("separation", 8)
+	details.add_child(sortie_options)
 	biome_selector = OptionButton.new()
 	biome_selector.name = "SortieBiomeSelector"
 	biome_selector.add_item("TOWN / Heavy Gunship")
-	biome_selector.add_item("DESERT CANYON / Mega Crawler")
-	biome_selector.add_item("HARBOR NIGHT / Airborne Titan")
-	biome_selector.add_theme_font_size_override("font_size", 13)
+	biome_selector.add_item("DESERT / Mega Crawler")
+	biome_selector.add_item("HARBOR / Airborne Titan")
+	biome_selector.add_theme_font_size_override("font_size", 12)
 	biome_selector.custom_minimum_size.y = 34
+	biome_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var biome_ids := ["town", "desert", "harbor"]
 	biome_selector.select(maxi(0, biome_ids.find(get_node("/root/GameManager").selected_biome)))
 	biome_selector.item_selected.connect(func(index: int): get_node("/root/GameManager").selected_biome = biome_ids[index])
-	details.add_child(biome_selector)
+	sortie_options.add_child(biome_selector)
+	difficulty_selector = OptionButton.new()
+	difficulty_selector.name = "SortieDifficultySelector"
+	var diff_ids := ["Casual", "Normal", "Hard"]
+	difficulty_selector.add_item("CASUAL")
+	difficulty_selector.add_item("NORMAL")
+	difficulty_selector.add_item("HARD")
+	difficulty_selector.add_theme_font_size_override("font_size", 12)
+	difficulty_selector.custom_minimum_size = Vector2(124, 34)
+	var gm_diff: String = get_node("/root/GameManager").selected_difficulty if has_node("/root/GameManager") else "Normal"
+	difficulty_selector.select(maxi(0, diff_ids.find(gm_diff)))
+	difficulty_selector.item_selected.connect(func(index: int):
+		var chosen_diff: String = diff_ids[index]
+		if has_node("/root/GameManager"):
+			get_node("/root/GameManager").selected_difficulty = chosen_diff
+		if has_node("/root/CombatDirector"):
+			get_node("/root/CombatDirector").set_difficulty(chosen_diff)
+	)
+	sortie_options.add_child(difficulty_selector)
 	deploy_btn = _menu_button("LAUNCH SORTIE   [F]", 14, Color("f5c747"), Color("121b20"))
 	deploy_btn.name = "DeployBtn"
 	deploy_btn.custom_minimum_size.y = 48
@@ -1148,21 +1178,6 @@ func _build_ui_layout() -> void:
 	utilities.add_child(armory_btn)
 	_update_wallet_display()
 	_setup_focus_navigation()
-	resized.connect(_fit_aircraft_layout)
-	_fit_aircraft_layout()
-
-func _fit_aircraft_layout() -> void:
-	var layout := get_node_or_null("UIOverlay") as Control
-	if not layout:
-		return
-	var fit := minf(size.x / 1280.0, size.y / 720.0)
-	layout.size = Vector2(1280, 720)
-	layout.scale = Vector2.ONE * fit
-	layout.position = (size - Vector2(1280, 720) * fit) * 0.5
-	stage_container.position = layout.position + Vector2(24, 116) * fit
-	stage_container.size = Vector2(744, 464) * fit
-	if stage_viewport:
-		stage_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
 
 func _menu_label(text: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()
@@ -1193,6 +1208,14 @@ func _menu_button(text: String, font_size: int, fill: Color = Color("10202a"), i
 	button.add_theme_stylebox_override("hover", _create_rounded_panel(fill.lightened(0.12), Color("84b8bf"), 1, 5))
 	button.add_theme_stylebox_override("pressed", _create_rounded_panel(fill.darkened(0.12), Color("ffd451"), 1, 5))
 	button.add_theme_stylebox_override("focus", _create_rounded_panel(Color.TRANSPARENT, Color("ffd451"), 2, 5))
+	button.mouse_entered.connect(func():
+		if not button.disabled and has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").play_sfx("ui_hover")
+	)
+	button.focus_entered.connect(func():
+		if not button.disabled and has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").play_sfx("ui_hover")
+	)
 	return button
 
 func _add_grid_loadout_row(parent: GridContainer, _font: Font, label_text: String, default_val: String, val_color: Color, tag_color: Color = Color("8da6b2")) -> Label:
@@ -1256,6 +1279,11 @@ func _setup_focus_navigation() -> void:
 
 	biome_selector.focus_neighbor_top = card_buttons[current_aircraft_idx].get_path()
 	biome_selector.focus_neighbor_bottom = deploy_btn.get_path()
+	if difficulty_selector:
+		biome_selector.focus_neighbor_right = difficulty_selector.get_path()
+		difficulty_selector.focus_neighbor_left = biome_selector.get_path()
+		difficulty_selector.focus_neighbor_top = card_buttons[current_aircraft_idx].get_path()
+		difficulty_selector.focus_neighbor_bottom = deploy_btn.get_path()
 	deploy_btn.focus_neighbor_top = biome_selector.get_path()
 	deploy_btn.focus_neighbor_bottom = back_btn.get_path()
 

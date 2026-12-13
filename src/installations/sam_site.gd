@@ -108,7 +108,7 @@ func _fire_sam_missile() -> void:
 	if not target_player or not is_instance_valid(target_player):
 		return
 
-	var p = ProjectileScene.instantiate()
+	var p = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 	var p_data = DamageDataClass.new(45.0, GameConstants.WeaponType.MISSILE, self, false, 14.0)
 	get_tree().root.add_child(p)
 	p.add_to_group("homing_missiles")

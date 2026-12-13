@@ -12,6 +12,8 @@ var fps_mode_btn: OptionButton
 var vsync_btn: OptionButton
 var shake_btn: OptionButton
 var flash_check: CheckBox
+var outlines_check: CheckBox
+var shadows_check: CheckBox
 var telemetry_check: CheckBox
 var close_btn: Button
 var tab_settings_btn: Button
@@ -32,9 +34,22 @@ func _ready() -> void:
 	theme = preload("res://src/ui/menus/menu_theme.gd").create()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_ui_layout()
+	for button in find_children("*", "BaseButton", true, false):
+		button.mouse_entered.connect(_play_button_hover.bind(button))
+		button.focus_entered.connect(_play_button_hover.bind(button))
+		button.pressed.connect(_play_ui_sound.bind("ui_click"))
+	for slider in find_children("*", "HSlider", true, false):
+		slider.focus_entered.connect(_play_ui_sound.bind("ui_hover"))
 	get_node("/root/SettingsStore").changed.connect(func(_key): _load_current_values())
 	get_node("/root/SettingsStore").save_failed.connect(func(message): status_label.text = message)
 	_load_current_values()
+
+func _play_button_hover(button: BaseButton) -> void:
+	if not button.disabled:
+		_play_ui_sound("ui_hover")
+
+func _play_ui_sound(cue: String) -> void:
+	get_node("/root/AudioManager").play_sfx(cue)
 
 func toggle_settings() -> void:
 	if visible:
@@ -108,7 +123,8 @@ func _build_ui_layout() -> void:
 	margin.add_child(main)
 	var title := Label.new()
 	title.text = "PILOT SETTINGS"
-	title.add_theme_font_size_override("font_size", 26)
+	title.theme_type_variation = &"TacticalTitle"
+	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", Color("ffd275"))
 	main.add_child(title)
 	var tabs := HBoxContainer.new()
@@ -134,7 +150,8 @@ func _build_ui_layout() -> void:
 	controls_box = VBoxContainer.new()
 	controls_box.add_theme_constant_override("separation", 10)
 	content.add_child(controls_box)
-	window_mode_btn = _option(["Windowed", "Borderless desktop", "Fullscreen"], "Display mode")
+	var display_modes := ["Windowed", "Fullscreen"] if OS.has_feature("web") else ["Windowed", "Borderless desktop", "Fullscreen"]
+	window_mode_btn = _option(display_modes, "Display mode [F11]")
 	window_mode_btn.item_selected.connect(_on_window_mode_selected)
 	fps_mode_btn = _option(["60 FPS", "120 FPS", "Uncapped"], "Frame rate limit")
 	fps_mode_btn.item_selected.connect(_on_fps_mode_selected)
@@ -151,6 +168,14 @@ func _build_ui_layout() -> void:
 	music_pct_lbl = music[1]
 	shake_btn = _option(["Full", "Reduced", "Off"], "Camera shake")
 	shake_btn.item_selected.connect(_on_shake_selected)
+	outlines_check = CheckBox.new()
+	outlines_check.text = "Tactical unit silhouette outlines (disable on low-end GPUs)"
+	outlines_check.toggled.connect(func(value: bool): _set_preference("outlines", value))
+	settings_box.add_child(outlines_check)
+	shadows_check = CheckBox.new()
+	shadows_check.text = "Battlefield shadows"
+	shadows_check.toggled.connect(func(value: bool): _set_preference("shadows", value))
+	settings_box.add_child(shadows_check)
 	flash_check = CheckBox.new()
 	flash_check.text = "Reduce bright flashes"
 	flash_check.toggled.connect(_on_flash_toggled)
@@ -250,7 +275,10 @@ func _load_current_values() -> void:
 		pad_move_deadzone_slider.get_meta("value_label").text = "%d%%" % roundi(v.get("pad_move_deadzone", 0.18) * 100)
 	pad_invert_check.set_pressed_no_signal(v.pad_invert_y)
 	pad_rumble_check.set_pressed_no_signal(v.pad_rumble)
-	window_mode_btn.select(v.window)
+	if OS.has_feature("web"):
+		window_mode_btn.select(1 if int(v.window) >= 1 else 0)
+	else:
+		window_mode_btn.select(v.window)
 	fps_mode_btn.select([60, 120, 0].find(int(v.fps)))
 	vsync_btn.select(int(v.vsync))
 	master_slider.set_value_no_signal(v.master * 100)
@@ -260,6 +288,10 @@ func _load_current_values() -> void:
 	sfx_pct_lbl.text = "%d%%" % int(v.sfx * 100)
 	music_pct_lbl.text = "%d%%" % int(v.music * 100)
 	shake_btn.select(2 - int(v.shake))
+	if outlines_check:
+		outlines_check.set_pressed_no_signal(bool(v.get("outlines", true)))
+	if shadows_check:
+		shadows_check.set_pressed_no_signal(bool(v.get("shadows", true)))
 	flash_check.set_pressed_no_signal(v.flashes)
 	telemetry_check.set_pressed_no_signal(v.telemetry)
 	status_label.text = store.last_error if not store.last_error.is_empty() else "Changes save automatically."
@@ -271,7 +303,8 @@ func _set_preference(key: String, value: Variant) -> void:
 
 func _on_window_mode_selected(idx: int) -> void:
 	if not _populating:
-		get_node("/root/SettingsStore").preview_display(idx)
+		var mode := (2 if idx >= 1 else 0) if OS.has_feature("web") else idx
+		get_node("/root/SettingsStore").preview_display(mode)
 func _on_master_changed(value: float) -> void:
 	_set_preference("master", value / 100.0)
 func _on_sfx_changed(value: float) -> void:

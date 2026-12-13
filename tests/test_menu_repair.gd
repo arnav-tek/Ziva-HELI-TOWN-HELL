@@ -27,7 +27,8 @@ func screenshot(name: String) -> void:
 func click(button: BaseButton) -> void:
 	await frames(2)
 	# Uses actual GUI routing, including screen-space hitboxes and button focus.
-	var center := button.get_global_rect().get_center()
+	var center := button.get_global_transform_with_canvas() * (button.size * 0.5)
+	center = root.get_final_transform() * center
 	var motion := InputEventMouseMotion.new()
 	motion.position = center
 	motion.global_position = center
@@ -151,7 +152,6 @@ func run() -> void:
 	check(is_instance_valid(flow.confirmation), "Exit asks for confirmation")
 	if is_instance_valid(flow.confirmation):
 		flow.confirmation.canceled.emit()
-		flow.confirmation.hide()
 	await frames()
 	check(root.gui_get_focus_owner() == menu.exit_btn, "quit cancellation restores initiating focus")
 	await click(menu.start_btn)

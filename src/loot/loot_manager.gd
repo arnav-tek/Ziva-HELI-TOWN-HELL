@@ -5,9 +5,39 @@ extends Node
 ## with magnet attraction, roll chances, and visual meshes (Page 17 & 18).
 
 const PickupClass = preload("res://src/loot/pickup.gd")
-const XpDropClass = preload("res://src/loot/xp_drop.gd")
+const XP_DROP_SCENE = preload("res://scenes/loot/xp_drop.tscn")
+const RETAINED_LIMIT := 64
+const MERGE_THRESHOLD := 40
+var _xp_pool: Array[XpDrop] = []
+var _pickup_pool: Array[Pickup] = []
+var _pickup_shape := SphereShape3D.new()
+var _pickup_visuals: Dictionary = {}
+
+func _exit_tree() -> void:
+	for drop in _xp_pool:
+		drop.free()
+	for pickup in _pickup_pool:
+		pickup.free()
+	_xp_pool.clear()
+	_pickup_pool.clear()
+
+func _recycle_loot(item: Area3D) -> void:
+	if not is_instance_valid(item) or item.is_queued_for_deletion():
+		return
+	if item is XpDrop and _xp_pool.size() < RETAINED_LIMIT:
+		item.target_player = null
+		item.get_parent().remove_child(item)
+		_xp_pool.append(item)
+	elif item is Pickup and _pickup_pool.size() < RETAINED_LIMIT:
+		item.target_player = null
+		item.get_parent().remove_child(item)
+		_pickup_pool.append(item)
+	else:
+		item.queue_free()
+
 
 func _ready() -> void:
+	_pickup_shape.radius = 2.2
 	if has_node("/root/EventBus"):
 		var eb = get_node("/root/EventBus")
 		eb.entity_destroyed.connect(_on_entity_destroyed)
@@ -70,13 +100,19 @@ func _on_entity_destroyed(enemy_node: Node, _killer_weapon: String, _score_val: 
 			3: spawn_pickup(PickupClass.PickupType.BOMB, spawn_pos, 1.0)
 
 func spawn_xp_drop(pos: Vector3, xp_amount: int = 10) -> Node3D:
-	var xp_scene = load("res://scenes/loot/xp_drop.tscn")
-	var drop: Node3D = null
-	if xp_scene:
-		drop = xp_scene.instantiate()
-	else:
-		drop = XpDropClass.new()
+	var drops := get_tree().get_nodes_in_group("xp_drops")
+	if drops.size() >= MERGE_THRESHOLD:
+		var xp = get_node("/root/XpManager")
+		for item in drops:
+			if item is XpDrop and not item.is_collected and not item.is_queued_for_deletion() and item.run_generation == xp.run_generation and item.global_position.distance_squared_to(pos) <= 36.0:
+				item.xp_amount += xp_amount
+				return item
+	var drop: XpDrop = XP_DROP_SCENE.instantiate() if _xp_pool.is_empty() else _xp_pool.pop_back()
+	drop.request_ready()
+	drop.show()
+	drop.rotation = Vector3.ZERO
 	drop.xp_amount = xp_amount
+	drop.recycler = _recycle_loot
 	var target_pos = pos + Vector3(randf_range(-0.5, 0.5), 0.5, randf_range(-0.5, 0.5))
 	if get_parent():
 		drop.position = get_parent().to_local(target_pos) if get_parent() is Node3D else target_pos
@@ -87,30 +123,65 @@ func spawn_xp_drop(pos: Vector3, xp_amount: int = 10) -> Node3D:
 	return drop
 
 func spawn_pickup(p_type: int, pos: Vector3, val: float = 0.0) -> Node3D:
-	# Merge high-density XP gems if scene already contains multiple active pickups
-	if p_type == PickupClass.PickupType.XP_GEM and is_inside_tree():
-		var existing = get_tree().get_nodes_in_group("pickups")
-		if existing.size() > 32:
+	if p_type == PickupClass.PickupType.COIN:
+		var existing := get_tree().get_nodes_in_group("pickups")
+		if existing.size() >= MERGE_THRESHOLD:
+			var xp = get_node("/root/XpManager")
 			for item in existing:
-				if is_instance_valid(item) and item.get("pickup_type") == PickupClass.PickupType.XP_GEM and not item.get("is_collected"):
-					if item.global_position.distance_to(pos) <= 6.0:
-						item.pickup_value += val
-						return item
+				if item is Pickup and item.pickup_type == p_type and not item.is_collected and not item.is_queued_for_deletion() and item.run_generation == xp.run_generation and is_equal_approx(item.pickup_value / item.coin_stack, val) and item.global_position.distance_squared_to(pos) <= 36.0:
+					item.pickup_value += val
+					item.coin_stack += 1
+					return item
 
-	var p = Area3D.new()
-	p.set_script(PickupClass)
+	var p: Pickup
+	for index in range(_pickup_pool.size() - 1, -1, -1):
+		if _pickup_pool[index].pickup_type == p_type:
+			p = _pickup_pool.pop_at(index)
+			break
+	if p == null:
+		p = PickupClass.new()
+		var collision := CollisionShape3D.new()
+		collision.shape = _pickup_shape
+		p.add_child(collision)
+		var visual := MeshInstance3D.new()
+		_configure_pickup_visual(visual, p_type)
+		p.add_child(visual)
+	else:
+		p.request_ready()
+		p.monitoring = true
+		p.monitorable = true
+		p.get_child(0).disabled = false
 	p.pickup_type = p_type
 	p.pickup_value = val
+	p.coin_stack = 1
+	p.recycler = _recycle_loot
+	p.rotation = Vector3.ZERO
+	p.scale = Vector3.ONE
+	p.show()
 
-	# Collision Shape
-	var col = CollisionShape3D.new()
-	var s = SphereShape3D.new()
-	s.radius = 2.2
-	col.shape = s
-	p.add_child(col)
+	# Assign spawn altitude BEFORE adding to tree so _ready() captures correct idle baseline
+	var target_pos = pos + Vector3(randf_range(-1.5, 1.5), 0.5, randf_range(-1.5, 1.5))
+	if get_parent() is Node3D:
+		target_pos = get_parent().to_local(target_pos)
+	p.position = target_pos
+	if p.has_method("set_spawn_position"):
+		p.set_spawn_position(target_pos)
 
+	if get_parent():
+		get_parent().add_child(p)
+	elif get_tree() and get_tree().root:
+		get_tree().root.add_child(p)
+	return p
+
+func _configure_pickup_visual(m_inst: MeshInstance3D, p_type: int) -> void:
+	if _pickup_visuals.has(p_type):
+		var cached: Array = _pickup_visuals[p_type]
+		m_inst.mesh = cached[0]
+		m_inst.rotation = cached[1]
+		m_inst.material_override = cached[2]
+		return
 	# 3D Mesh & Visual Glow
-	var m_inst = MeshInstance3D.new()
+
 	var mat = StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.emission_enabled = true
@@ -196,20 +267,4 @@ func spawn_pickup(p_type: int, pos: Vector3, val: float = 0.0) -> Node3D:
 
 	m_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m_inst.material_override = mat
-	p.add_child(m_inst)
-	if is_inside_tree() and has_node("/root/ShaderManager"):
-		get_node("/root/ShaderManager").apply_selective_outline(p, 0.012, Color(0.12, 0.14, 0.16, 0.70))
-
-	# Assign spawn altitude BEFORE adding to tree so _ready() captures correct idle baseline
-	var target_pos = pos + Vector3(randf_range(-1.5, 1.5), 0.5, randf_range(-1.5, 1.5))
-	if get_parent() is Node3D:
-		target_pos = get_parent().to_local(target_pos)
-	p.position = target_pos
-	if p.has_method("set_spawn_position"):
-		p.set_spawn_position(target_pos)
-
-	if get_parent():
-		get_parent().add_child(p)
-	elif get_tree() and get_tree().root:
-		get_tree().root.add_child(p)
-	return p
+	_pickup_visuals[p_type] = [m_inst.mesh, m_inst.rotation, mat]

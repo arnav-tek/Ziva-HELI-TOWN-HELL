@@ -11,18 +11,14 @@ func run() -> void:
 	flow.begin_run()
 	check(await wait_run(), "guard test gameplay ready")
 	root.get_node("CombatDirector").stop_wave_director()
-	var rp = current_scene.player.get_node("RunProgression")
-	var dialog = current_scene.upgrade_dialog
-	rp.current_offers.assign(["Reinforced Hull"])
-	rp.queued_level_ups = 1
-	gm.change_state(gm.RunState.UPGRADE_CHOICE)
-	var stale: Array[String] = ["Hair Trigger"]
-	dialog.show_choices(stale)
-	dialog._choose_card(0)
-	check(dialog.visible and rp.queued_level_ups == 1, "stale card cannot dismiss current offer")
-	dialog.show_choices(rp.current_offers)
-	dialog._choose_card(0)
-	check(rp.queued_level_ups == 0, "current offer still works after stale attempt")
+	var xp = root.get_node("XpManager")
+	var draft = current_scene.get_node("UI/LevelUpUi")
+	xp.add_xp(25)
+	await create_timer(0.5).timeout
+	draft._on_card_clicked(draft.current_draft.size())
+	check(draft.visible and xp.queued_level_ups == 1, "invalid card cannot dismiss the current XP draft")
+	await joy(JOY_BUTTON_A)
+	check(not draft.visible and xp.queued_level_ups == 0, "focused offer still works after invalid input")
 	var pause_menu = current_scene.get_node("UI/PauseMenu")
 	pause_menu.toggle_pause()
 	await click(pause_menu.main_menu_btn)
@@ -63,16 +59,13 @@ func run() -> void:
 	for button in settings.find_children("*", "Button", true, false):
 		if button.text == "Restore settings defaults":
 			restore = button
-	# The control is in a scroll panel; scroll into view before GUI activation.
-	for candidate in settings.find_children("*", "ScrollContainer", true, false):
-		if candidate.is_ancestor_of(restore):
-			candidate.ensure_control_visible(restore)
+	# Focus the control to exercise keyboard or controller activation in the scroll panel.
 	await frames(3)
-	await click(restore)
+	restore.grab_focus()
+	await joy(JOY_BUTTON_A)
 	check(is_instance_valid(flow.confirmation), "Restore defaults button requests scoped confirmation")
 	if is_instance_valid(flow.confirmation):
 		flow.confirmation.confirmed.emit()
-		flow.confirmation.hide()
 	await frames(3)
 	check(root.get_node("SettingsStore").values.shake == 2 and pm.wallet_credits == credits and pm.hangar_ranks == ranks, "Restore defaults changes preferences only")
 	settings._close_settings()

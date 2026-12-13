@@ -295,7 +295,7 @@ func _launch_weapon_projectiles(w_type: int, st: Dictionary) -> void:
 		get_node("/root/FXManager").play_muzzle(profile_id, muzzle_tf, turret, base_aim_dir)
 
 	for i in range(proj_count):
-		var p = ProjectileScene.instantiate()
+		var p = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 		var aim_dir = base_aim_dir
 		
 		# Spread calculation

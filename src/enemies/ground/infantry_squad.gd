@@ -104,7 +104,7 @@ func _custom_process(delta: float) -> void:
 func _fire_single_round(muzzle: Vector3) -> void:
 	if not is_inside_tree() or not target_player:
 		return
-	var p = ProjectileScene.instantiate()
+	var p = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 	var p_data = DamageDataClass.new(4.0, GameConstants.WeaponType.MACHINE_GUN, self)
 	var parent_node = get_tree().current_scene if get_tree().current_scene else get_tree().root
 	parent_node.add_child(p)

@@ -1,0 +1,18 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/Enemy/tank_game_ready/Tank_Tire_Reduced_0.jpg" id="1_lt66r"]
+[ext_resource type="Texture2D" path="res://assets/Enemy/tank_game_ready/Tank_Tire_Reduced_1.jpg" id="2_w3n6b"]
+[ext_resource type="Texture2D" path="res://assets/Enemy/tank_game_ready/Tank_Tire_Reduced_2.jpg" id="3_0kuq0"]
+
+[resource]
+resource_name = "UniversalWheelSharedMaterial"
+cull_mode = 2
+albedo_texture = ExtResource("1_lt66r")
+metallic = 1.0
+metallic_texture = ExtResource("2_w3n6b")
+metallic_texture_channel = 2
+roughness_texture = ExtResource("2_w3n6b")
+roughness_texture_channel = 1
+normal_enabled = true
+normal_texture = ExtResource("3_0kuq0")
+metadata/_gltf_primary_texture_coord = 0

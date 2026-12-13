@@ -23,6 +23,32 @@ var target_node: Node3D = null
 var velocity: Vector3 = Vector3.ZERO
 var elapsed: float = 0.0
 var _fx_initialized: bool = false
+var _trail: Node
+var _recycle: Callable
+var _spent := false
+static var _blast_sphere: SphereShape3D
+static var _blast_query: PhysicsShapeQueryParameters3D
+
+func prepare_reuse(recycler: Callable) -> void:
+	_recycle = recycler
+	_spent = false
+	speed = 300.0
+	lifetime = 3.5
+	is_homing = false
+	homing_turn_rate = 6.0
+	blast_radius = 0.0
+	profile_id = ""
+	collision_mask = 6
+	damage_data = null
+	target_node = null
+	velocity = Vector3.ZERO
+	elapsed = 0.0
+	transform = Transform3D.IDENTITY
+	_fx_initialized = false
+	var mesh := get_node_or_null("MeshInstance3D") as MeshInstance3D
+	if mesh:
+		mesh.material_override = null
+	request_ready()
 
 var homing: bool:
 	get: return is_homing
@@ -106,6 +132,11 @@ func _infer_profile_id() -> String:
 
 static var _profile_materials: Dictionary = {}
 
+static func clear_static_caches() -> void:
+	_profile_materials.clear()
+	_blast_query = null
+	_blast_sphere = null
+
 func _apply_visual_profile() -> void:
 	if not has_node("/root/FXManager"):
 		return
@@ -129,7 +160,7 @@ func _apply_visual_profile() -> void:
 		mesh_inst.material_override = mat
 
 	if profile.has_trail:
-		fx.attach_projectile_trail(self, profile_id)
+		_trail = fx.attach_projectile_trail(self, profile_id)
 
 func _orient_to_velocity() -> void:
 	if velocity.length_squared() > 0.01:
@@ -168,11 +199,10 @@ func _physics_process(delta: float) -> void:
 	global_position += step
 
 func _on_impact(collider: Object, hit_pos: Vector3, hit_normal: Vector3 = Vector3.UP) -> void:
+	if _spent:
+		return
 	if hit_normal.is_zero_approx():
 		hit_normal = Vector3.UP
-
-	if has_node("/root/FXManager"):
-		get_node("/root/FXManager").detach_projectile_trail(self)
 
 	# Mark damage data so downstream generic center sparks are suppressed
 	if damage_data != null:
@@ -185,7 +215,7 @@ func _on_impact(collider: Object, hit_pos: Vector3, hit_normal: Vector3 = Vector
 	
 	_spawn_mod_effects(hit_pos)
 	_spawn_impact_fx(hit_pos, hit_normal)
-	queue_free()
+	_finish()
 
 func _apply_direct_hit(collider: Object) -> void:
 	if collider != null and is_instance_valid(collider):
@@ -198,17 +228,18 @@ func _apply_direct_hit(collider: Object) -> void:
 func _explode(center: Vector3) -> void:
 	# Area blast damage query
 	var space_state = get_world_3d().direct_space_state
-	var query = PhysicsShapeQueryParameters3D.new()
-	var sphere = SphereShape3D.new()
-	sphere.radius = blast_radius
-	query.shape = sphere
-	query.transform = Transform3D(Basis(), center)
+	if _blast_query == null:
+		_blast_query = PhysicsShapeQueryParameters3D.new()
+		_blast_sphere = SphereShape3D.new()
+		_blast_query.shape = _blast_sphere
+	_blast_sphere.radius = blast_radius
+	_blast_query.transform = Transform3D(Basis(), center)
 	# Splash obeys the same faction/world targeting contract as the projectile.
 	# Player ordnance (6) cannot damage its own helicopter; enemy ordnance (3)
 	# cannot wipe out the enemy cohort that fired it. Buildings remain destructible.
-	query.collision_mask = collision_mask
+	_blast_query.collision_mask = collision_mask
 	
-	var results = space_state.intersect_shape(query, 32)
+	var results = space_state.intersect_shape(_blast_query, 32)
 	var processed_receivers: Array = []
 	var processed_colliders: Array = []
 	for res in results:
@@ -265,13 +296,25 @@ func _find_damage_receiver(node: Object) -> Node:
 	return null
 
 func _on_expire() -> void:
-	if has_node("/root/FXManager"):
-		get_node("/root/FXManager").detach_projectile_trail(self)
+	if _spent:
+		return
 	if blast_radius > 0.0:
 		_explode(global_position)
 		_spawn_mod_effects(global_position)
 		_spawn_impact_fx(global_position, Vector3.UP)
-	queue_free()
+	_finish()
+
+func _finish() -> void:
+	_spent = true
+	if is_instance_valid(_trail) and _trail.target_projectile == self:
+		_trail.detach_cleanly()
+	_trail = null
+	if _recycle.is_valid():
+		set_physics_process(false)
+		hide()
+		_recycle.call_deferred(self)
+	else:
+		queue_free()
 
 func _spawn_impact_fx(pos: Vector3, normal: Vector3 = Vector3.UP) -> void:
 	if has_node("/root/FXManager"):
@@ -282,7 +325,7 @@ func _spawn_mod_effects(center: Vector3) -> void:
 		return
 	if "cluster_count" in damage_data and damage_data.cluster_count > 0:
 		for i in damage_data.cluster_count:
-			var projectile = load("res://scenes/combat/projectile.tscn").instantiate()
+			var projectile = get_node("/root/FXManager").acquire_projectile(load("res://scenes/combat/projectile.tscn"))
 			projectile.position = center + Vector3.UP * 1.0
 			var angle := float(i) * TAU / float(damage_data.cluster_count)
 			projectile.velocity = Vector3(cos(angle), 0.6, sin(angle)) * 16.0

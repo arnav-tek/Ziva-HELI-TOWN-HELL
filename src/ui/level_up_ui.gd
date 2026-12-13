@@ -153,12 +153,12 @@ func open_draft(level: int = 1) -> void:
 
 	visible = true
 
-	# Entry Animation (180ms cubic ease-out)
+	# Entry animation in the shared 16:9 canvas.
 	if active_tween:
 		active_tween.kill()
-	main_container.scale = Vector2(0.92, 0.92)
+	main_container.pivot_offset = (main_container.size if main_container.size.x > 10.0 else Vector2(906.0, 320.0)) * 0.5
+	main_container.scale = Vector2.ONE * 0.92
 	main_container.modulate.a = 0.0
-	main_container.pivot_offset = main_container.size * 0.5
 	active_tween = create_tween()
 	active_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	active_tween.set_parallel(true)
@@ -376,6 +376,7 @@ func _get_player() -> Node:
 func _build_ui_hierarchy() -> void:
 	var root_control = Control.new()
 	root_control.name = "RootControl"
+	root_control.theme = preload("res://src/ui/menus/menu_theme.gd").create()
 	root_control.anchor_right = 1.0
 	root_control.anchor_bottom = 1.0
 	root_control.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -404,6 +405,7 @@ func _build_ui_hierarchy() -> void:
 	main_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	main_container.grow_vertical = Control.GROW_DIRECTION_BOTH
 	main_container.add_theme_constant_override("separation", 14)
+	main_container.resized.connect(func(): main_container.pivot_offset = main_container.size * 0.5)
 	root_control.add_child(main_container)
 
 	# Title
@@ -411,8 +413,9 @@ func _build_ui_hierarchy() -> void:
 	title_label.name = "Title"
 	title_label.text = "/// TACTICAL AIRFRAME UPGRADE ///"
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_label.add_theme_font_size_override("font_size", 22)
-	title_label.add_theme_color_override("font_color", Color("ffd700"))
+	title_label.theme_type_variation = &"TacticalTitle"
+	title_label.add_theme_font_size_override("font_size", 18)
+	title_label.add_theme_color_override("font_color", Color("ffd275"))
 	main_container.add_child(title_label)
 
 	# Subtitle
@@ -436,6 +439,17 @@ func _build_ui_hierarchy() -> void:
 		cards_hbox.add_child(btn)
 		card_buttons.append(btn)
 
+func _animate_card_feedback(button: Button) -> void:
+	if button.has_meta("feedback_tween"):
+		var previous: Tween = button.get_meta("feedback_tween")
+		if previous.is_valid():
+			previous.kill()
+	button.pivot_offset = button.size * 0.5
+	var highlighted := (button.has_focus() or button.is_hovered()) and not button.disabled
+	var tween := button.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tween.tween_property(button, "scale", Vector2.ONE * (1.025 if highlighted else 1.0), 0.10)
+	button.set_meta("feedback_tween", tween)
+
 func _create_card_button(idx: int) -> Button:
 	var btn = Button.new()
 	btn.name = "CardButton_%d" % (idx + 1)
@@ -443,8 +457,22 @@ func _create_card_button(idx: int) -> Button:
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.mouse_filter = Control.MOUSE_FILTER_STOP
 	btn.pressed.connect(_on_card_clicked.bind(idx))
-	btn.focus_entered.connect(func(): _refresh_controller_focus(btn))
-	btn.focus_exited.connect(func(): _refresh_controller_focus(btn))
+	btn.mouse_entered.connect(func():
+		_animate_card_feedback(btn)
+		if visible and is_choosing and not btn.disabled and has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").play_sfx("ui_hover")
+	)
+	btn.focus_entered.connect(func():
+		_refresh_controller_focus(btn)
+		_animate_card_feedback(btn)
+		if visible and is_choosing and not btn.disabled and has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").play_sfx("ui_hover")
+	)
+	btn.mouse_exited.connect(func(): _animate_card_feedback(btn))
+	btn.focus_exited.connect(func():
+		_refresh_controller_focus(btn)
+		_animate_card_feedback(btn)
+	)
 
 	var style_normal = StyleBoxFlat.new()
 	style_normal.bg_color = Color(0.04, 0.08, 0.12, 0.95)
@@ -489,17 +517,20 @@ func _create_card_button(idx: int) -> Button:
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(icon)
 
+	var pixel_font := preload("res://src/effects/floating_text.gd").get_pixel_font()
 	var badge = Label.new()
 	badge.name = "Badge"
 	badge.text = "[ COMMON ]"
-	badge.add_theme_font_size_override("font_size", 10)
+	badge.add_theme_font_override("font", pixel_font)
+	badge.add_theme_font_size_override("font_size", 9)
 	badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(badge)
 
 	var shortcut = Label.new()
 	shortcut.name = "Shortcut"
 	shortcut.text = "[ %d ]" % (idx + 1)
-	shortcut.add_theme_font_size_override("font_size", 10)
+	shortcut.add_theme_font_override("font", pixel_font)
+	shortcut.add_theme_font_size_override("font_size", 9)
 	shortcut.add_theme_color_override("font_color", Color(0.6, 0.7, 0.8))
 	header.add_child(shortcut)
 

@@ -45,10 +45,9 @@ func _connect_events() -> void:
 		var bus = get_node("/root/EventBus")
 		bus.run_completed.connect(_on_run_completed)
 		bus.entity_destroyed.connect(_on_entity_destroyed)
-
-	if player and player.has_node("RunProgression"):
-		var rp = player.get_node("RunProgression")
-		rp.upgrade_choices_offered.connect(_on_upgrade_choices_offered)
+	# XpManager + LevelUpUi is the sole production draft pipeline; keep legacy UpgradeDialog inert.
+	if upgrade_dialog:
+		upgrade_dialog.hide()
 
 func _start_game_session() -> void:
 	if has_node("/root/GameManager"):
@@ -84,6 +83,7 @@ func _prepare_session() -> void:
 		return
 	# Prepare the road graph during loading, before the first ground AI tick.
 	preload("res://src/world/urban_pathfinder.gd")._ensure_initialized()
+	preload("res://src/enemies/raider_visuals.gd").prewarm_wave(2)
 	var pm = get_node_or_null("/root/ProfileManager")
 	if pm and player:
 		pm.apply_loadout(player)

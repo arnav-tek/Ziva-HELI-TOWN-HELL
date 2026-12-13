@@ -209,7 +209,7 @@ func _fire_spread_volley(count: int, speed: float, aim_lead: Vector3) -> void:
 		if rig and rig.has_method("get_weapon_origin"):
 			var query := PhysicsRayQueryParameters3D.create(muzzle_pos, aim_lead, 2)
 			if not get_world_3d().direct_space_state.intersect_ray(query).is_empty(): continue
-		var p = ProjectileScene.instantiate()
+		var p = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 		var p_data = DamageDataClass.new(12.0, GameConstants.WeaponType.ROCKET, self, false, 6.0)
 		get_tree().root.add_child(p)
 		p.global_position = muzzle_pos

@@ -2,12 +2,13 @@ extends Node
 signal changed(key: String)
 signal save_failed(message: String)
 const Storage = preload("res://src/ui/menus/game_storage.gd")
-const DEFAULTS := {"master": 1.0, "sfx": 1.0, "music": 0.8, "shake": 2, "flashes": false, "telemetry": true, "fps": 60, "vsync": false, "window": 0, "pad_sensitivity": 1.0, "pad_deadzone": 0.18, "pad_move_deadzone": 0.18, "pad_invert_y": false, "pad_rumble": true, "hud_scale": 1.0}
+const DEFAULTS := {"master": 1.0, "sfx": 1.0, "music": 0.8, "shake": 2, "flashes": false, "outlines": true, "shadows": true, "telemetry": false, "fps": 60, "vsync": true, "window": 0, "pad_sensitivity": 1.0, "pad_deadzone": 0.18, "pad_move_deadzone": 0.18, "pad_invert_y": false, "pad_rumble": true, "hud_scale": 1.0}
 var values: Dictionary = DEFAULTS.duplicate()
 var last_error: String = ""
 var save_path: String
 var save_timer: Timer
-var display_dialog: ConfirmationDialog
+const TacticalModal = preload("res://src/ui/menus/tactical_modal.gd")
+var display_dialog: Control
 var _display_remaining: float = 0.0
 var _display_snapshot: Dictionary = {}
 
@@ -20,8 +21,8 @@ func _ready() -> void:
 	save_timer.wait_time = 0.3
 	save_timer.timeout.connect(flush)
 	add_child(save_timer)
-	if DisplayServer.get_name() != "headless":
-		DisplayServer.window_set_min_size(Vector2i(960, 540))
+	if DisplayServer.get_name() != "headless" and not OS.has_feature("web"):
+		DisplayServer.window_set_min_size(Vector2i(800, 450))
 	apply_all()
 
 func load_settings() -> void:
@@ -73,7 +74,9 @@ func apply_all(include_display: bool = true) -> void:
 	gm.set_target_fps(values.fps)
 	gm.set_vsync(values.vsync)
 	gm.show_fps_telemetry = values.telemetry
-	if include_display:
+	if has_node("/root/ShaderManager"):
+		get_node("/root/ShaderManager").set_outlines_enabled(bool(values.get("outlines", true)))
+	if include_display and not OS.has_feature("web"):
 		_apply_window(values.window)
 
 func flush() -> bool:
@@ -100,6 +103,9 @@ func restore_defaults() -> void:
 func _apply_window(mode: int) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	if OS.has_feature("web"):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if mode == 2 else DisplayServer.WINDOW_MODE_WINDOWED)
+		return
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, mode == 1)
 	var screen := DisplayServer.window_get_current_screen()
@@ -112,17 +118,38 @@ func _apply_window(mode: int) -> void:
 		DisplayServer.window_set_size(Vector2i(1280, 720))
 		DisplayServer.window_set_position(DisplayServer.screen_get_position(screen) + Vector2i(Vector2(DisplayServer.screen_get_size(screen) - Vector2i(1280, 720)) * 0.5))
 
+func toggle_fullscreen() -> void:
+	var is_fs := DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	var next_mode := 0 if is_fs else 2
+	values.window = next_mode
+	_apply_window(next_mode)
+	flush()
+	changed.emit("window")
+
 func preview_display(mode: int) -> void:
+	if OS.has_feature("web"):
+		values.window = 2 if mode >= 1 else 0
+		_apply_window(values.window)
+		flush()
+		changed.emit("window")
+		return
 	if is_instance_valid(display_dialog):
 		return
 	_display_snapshot = {"mode": DisplayServer.window_get_mode(), "border": DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_BORDERLESS), "size": DisplayServer.window_get_size(), "position": DisplayServer.window_get_position()}
 	_apply_window(mode)
-	display_dialog = ConfirmationDialog.new()
-	display_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
-	display_dialog.title = "Keep display settings?"
-	display_dialog.ok_button_text = "Keep"
-	display_dialog.cancel_button_text = "Revert"
-	get_tree().root.add_child(display_dialog)
+	var focus := get_viewport().gui_get_focus_owner()
+	var layer := CanvasLayer.new()
+	layer.layer = 121
+	get_tree().root.add_child(layer)
+	display_dialog = TacticalModal.new()
+	layer.add_child(display_dialog)
+	display_dialog.build("KEEP DISPLAY SETTINGS?", "Reverting in 10 seconds.", "Keep", "Revert")
+	display_dialog.visibility_changed.connect(func():
+		if not display_dialog.visible:
+			layer.queue_free()
+			if is_instance_valid(focus) and focus.is_visible_in_tree():
+				focus.grab_focus()
+	)
 	_display_remaining = 10.0
 	display_dialog.confirmed.connect(func():
 		values.window = mode
@@ -132,13 +159,18 @@ func preview_display(mode: int) -> void:
 		changed.emit("window")
 	)
 	display_dialog.canceled.connect(revert_display)
-	display_dialog.popup_centered(Vector2i(480, 140))
-	display_dialog.get_cancel_button().grab_focus()
+	display_dialog.open()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F11 or (event.keycode == KEY_ENTER and event.alt_pressed):
+			toggle_fullscreen()
+			get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
 	if is_instance_valid(display_dialog):
 		_display_remaining -= delta
-		display_dialog.dialog_text = "Reverting in %d seconds unless you choose Keep." % ceili(_display_remaining)
+		display_dialog.set_message("Reverting in %d seconds unless you choose Keep." % ceili(_display_remaining))
 		if _display_remaining <= 0:
 			revert_display()
 

@@ -323,7 +323,7 @@ func run() -> void:
 		quit(1 if failures else 0)
 		return
 	if is_instance_valid(tracker.tactical_dialog):
-		check(tracker.tactical_dialog.get_ok_button().disabled, "extraction cannot be requested before wave three")
+		check(tracker.tactical_dialog.confirm_button.disabled, "extraction cannot be requested before wave three")
 		var radar = game.find_child("TacticalRadar", true, false)
 		var zoom: int = radar.zoom_mode
 		for radar_button in tracker.tactical_dialog.find_children("*", "Button", true, false):
@@ -338,7 +338,7 @@ func run() -> void:
 	director.current_wave = 3
 	await tap(JOY_BUTTON_BACK)
 	if is_instance_valid(tracker.tactical_dialog):
-		tracker.tactical_dialog.get_ok_button().grab_focus()
+		tracker.tactical_dialog.confirm_button.grab_focus()
 		await tap(JOY_BUTTON_A)
 	check(mission.is_mission_active and mission.active_mission_id == "sortie_extraction" and not paused, "gamepad requests a real extraction LZ through confirmation")
 	if not mission.is_mission_active or mission.active_mission_id != "sortie_extraction":
@@ -370,12 +370,16 @@ func run() -> void:
 	await tap(JOY_BUTTON_BACK)
 	check(is_instance_valid(tracker.tactical_dialog) and mission.phase == "READY", "secured LZ presents a separate end-sortie confirmation")
 	if is_instance_valid(tracker.tactical_dialog):
-		tracker.tactical_dialog.get_ok_button().grab_focus()
+		tracker.tactical_dialog.confirm_button.grab_focus()
 		await tap(JOY_BUTTON_A)
 	check(gm.current_state == gm.RunState.RESULTS and game.get_node("UI/DebriefScreen").visible, "gamepad confirms extraction and reaches the real debrief")
+	var settled_run: String = gm.run_id
+	var aircraft: String = gm.selected_aircraft
 	await tap(JOY_BUTTON_A)
-	await frames(8)
-	check(is_instance_valid(current_scene) and current_scene.has_node("VehicleSelectionMenu") and current_scene.get_node("VehicleSelectionMenu").visible, "gamepad retry returns from debrief to aircraft selection")
+	var redeploy_deadline := Time.get_ticks_msec() + 60000
+	while flow.busy and Time.get_ticks_msec() < redeploy_deadline:
+		await process_frame
+	check(is_instance_valid(current_scene) and current_scene.has_method("activate_session") and gm.run_id != settled_run and gm.selected_aircraft == aircraft and not flow.busy, "gamepad Deploy Again starts a fresh sortie with the same aircraft")
 	print("CONTROLLER_READY: %d/%d passed" % [checks - failures, checks])
 	if is_instance_valid(current_scene): current_scene.queue_free()
 	await process_frame

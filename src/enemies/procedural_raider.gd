@@ -272,7 +272,7 @@ func _fire_single_shot(aim_point: Vector3 = Vector3.ZERO) -> bool:
 	if uses_air_sockets and not air_weapon_can_fire(shot_aim, variant_id in ["attack_wing", "escort_fighter", "stealth_vtol"]): return false
 	var air_socket := get_air_weapon_socket() if uses_air_sockets else null
 
-	var shot := Shot.instantiate()
+	var shot: Projectile = get_node("/root/FXManager").acquire_projectile(Shot)
 	var scene := get_tree().current_scene if get_tree().current_scene else get_parent()
 	if not scene:
 		scene = get_tree().root

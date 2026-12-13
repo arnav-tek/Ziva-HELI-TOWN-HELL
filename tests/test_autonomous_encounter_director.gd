@@ -4,7 +4,7 @@ extends SceneTree
 ## Validates all 11 categories in Section 9 of IMPLEMENT_AUTONOMOUS_SPAWNER_DIRECTOR_PROMPT.md:
 ## 1. Income/spending conservation, reservations, failed placements, refunds, caps
 ## 2. Dual stream population sharing & no legacy double replenishment
-## 3. Wave gates, 5 active ground models, disabled-type rejection, eligible air inventory
+## 3. Wave gates, 7 active ground models, disabled-type rejection, eligible air inventory
 ## 4. Fixed seed reproducibility & varied composition across seeds
 ## 5. Sector coherence, 40m planar exclusion, hidden placement, clearance
 ## 6. Blocked map / population cap recovery without banked spawn avalanche
@@ -139,9 +139,9 @@ func _run_suite() -> void:
 			active_air_count += 1
 
 	active_ground.sort()
-	var expected_ground = ["assault_apc", "gatling_heavy", "rail_crawler", "scout_buggy", "siege_tank"]
+	var expected_ground = ["assault_apc", "desert_barrage_rover", "gatling_heavy", "rail_crawler", "raptor_raider", "scout_buggy", "siege_tank"]
 	expected_ground.sort()
-	check(active_ground == expected_ground, "Catalog contains exactly the 5 active ground vehicles: " + str(active_ground))
+	check(active_ground == expected_ground, "Catalog contains exactly the 7 active ground vehicles: " + str(active_ground))
 	for dis in disabled_ground:
 		check(spawner.spawn_enemy_type(dis, Vector3.ZERO) == null, "Public spawner rejects disabled ground vehicle: " + dis)
 

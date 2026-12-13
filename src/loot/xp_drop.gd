@@ -15,6 +15,7 @@ var is_collected: bool = false
 var bob_offset: float = 0.0
 var initial_y: float = 0.0
 var run_generation: int = -1
+var recycler: Callable
 
 @onready var collision_shape: CollisionShape3D = get_node_or_null("CollisionShape3D")
 @onready var mesh_instance: MeshInstance3D = get_node_or_null("MeshInstance3D")
@@ -43,9 +44,14 @@ func _ready() -> void:
 	if xp:
 		run_generation = xp.run_generation
 	bob_offset = randf() * TAU
+	is_collected = false
+	is_being_attracted = false
+	target_player = null
+	attract_speed = 0.0
 
-	body_entered.connect(_on_body_entered)
-	area_entered.connect(_on_area_entered)
+	if not body_entered.is_connected(_on_body_entered):
+		body_entered.connect(_on_body_entered)
+		area_entered.connect(_on_area_entered)
 
 	_setup_visual_materials()
 
@@ -65,7 +71,7 @@ func _physics_process(delta: float) -> void:
 	if is_collected:
 		return
 	if not _belongs_to_current_run():
-		queue_free()
+		_retire()
 		return
 	if is_being_attracted and not _can_collect(target_player):
 		is_being_attracted = false
@@ -138,7 +144,15 @@ func _trigger_collection() -> void:
 	if has_node("/root/EventBus"):
 		get_node("/root/EventBus").pickup_collected.emit("XP_GEM", float(xp_amount))
 
-	queue_free()
+	_retire()
+
+func _retire() -> void:
+	if recycler.is_valid():
+		is_collected = true
+		hide()
+		recycler.call_deferred(self)
+	else:
+		queue_free()
 
 func _on_body_entered(body: Node3D) -> void:
 	if is_collected:

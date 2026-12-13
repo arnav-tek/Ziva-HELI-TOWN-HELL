@@ -34,6 +34,7 @@ var pause_return_state: RunState = RunState.ACTIVE
 # Run Tracking
 var selected_aircraft: String = "apache"
 var selected_biome: String = "town"
+var selected_difficulty: String = "Normal"
 var current_wave: int = 1
 var run_time: float = 0.0
 var kills_count: int = 0
@@ -120,7 +121,7 @@ func change_state(new_state: RunState) -> void:
 	current_state = new_state
 	
 	match new_state:
-		RunState.ACTIVE:
+		RunState.ACTIVE, RunState.TUTORIAL:
 			get_tree().paused = false
 		RunState.PAUSED, RunState.UPGRADE_CHOICE, RunState.BOSS_DECISION, RunState.RESULTS, RunState.LOADING:
 			get_tree().paused = true
@@ -166,12 +167,27 @@ func start_new_run(aircraft: String = "apache") -> void:
 
 func toggle_pause() -> void:
 	if current_state in [RunState.ACTIVE, RunState.EXTRACTION]:
+		var p = get_tree().get_first_node_in_group("player")
+		if is_instance_valid(p) and "is_dying" in p and p.is_dying:
+			return
 		pause_return_state = current_state
 		change_state(RunState.PAUSED)
 	elif current_state == RunState.PAUSED:
 		change_state(pause_return_state)
 		if has_node("/root/UIFlow"):
 			get_node("/root/UIFlow").block_held_input()
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		if DisplayServer.get_name() == "headless" or not OS.get_environment("ZIVA_TEST_DATA_DIR").is_empty():
+			return
+		if current_state in [RunState.ACTIVE, RunState.EXTRACTION] and not (has_node("/root/UIFlow") and get_node("/root/UIFlow").busy):
+			var scene := get_tree().current_scene
+			var pause_ui := scene.find_child("PauseMenu", true, false) if is_instance_valid(scene) else null
+			if pause_ui and pause_ui.has_method("toggle_pause"):
+				pause_ui.toggle_pause()
+			else:
+				toggle_pause()
 
 func _get_event_bus() -> Node:
 	if event_bus and is_instance_valid(event_bus):
@@ -313,10 +329,12 @@ func settle_extraction(is_successful: bool, death_cause: String = "") -> Diction
 		"high_score": maxi(score, run_starting_high_score),
 		"combat_pay": combat_pay,
 		"banked_credits": banked_credits,
+		"salvage": carried_salvage if is_successful else 0,
 		"salvage_credits": salvage_credits,
 		"at_risk_recovered": secured_from_risk,
 		"at_risk_lost": at_risk_credits if not is_successful else 0,
 		"salvage_lost": carried_salvage if not is_successful else 0,
+		"difficulty": selected_difficulty,
 		"total_payout": total_payout
 	}
 	

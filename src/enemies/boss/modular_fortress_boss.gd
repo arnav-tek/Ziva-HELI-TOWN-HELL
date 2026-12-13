@@ -219,7 +219,7 @@ func _fire_spread_volley(count: int, speed: float, aim: Vector3) -> void:
 	if fortress_kind == "ground" and components.has("missile_blisters"):
 		var pod := blister_turrets[blister_index % blister_turrets.size()]
 		blister_index += 1
-		var projectile = ProjectileScene.instantiate()
+		var projectile = get_node("/root/FXManager").acquire_projectile(ProjectileScene)
 		get_parent().add_child(projectile)
 		projectile.global_position = pod.to_global(Vector3(0, 0, -2.5))
 		projectile.velocity = (point - projectile.global_position).normalized() * 55.0
